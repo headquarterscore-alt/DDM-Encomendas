@@ -53,12 +53,21 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    <label class="field"><span id="sheetTimeLabel">${esc(sheet.time)||"+ Hora"}</span><input type="time" id="sheetTime" aria-label="Hora de levantamento" value="${esc(sheet.time)}"></label>
    ${named?'<button type="button" class="text-action counter-change" data-other>Alterar contacto</button>':""}</div>
    ${pad("counterOrderPad","Escrever o pedido",900,460)}
-   <p data-sheet-message role="status"></p>
-   <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">Guardar</button></div></form>`;
+   <div class="counter-footer"><p data-sheet-message role="status"></p>
+   <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">Guardar</button></div></div></form>`;
   updateRecents();
   const namePad=panel.querySelector('#counterNamePad');
-  if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persist();},{undo:true});
-  openPad(panel.querySelector('#counterOrderPad'),sheet.drawing,png=>{sheet.drawing=png;persist();},{undo:true,extend:true,onLimit:message});
+  if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persist();},{undo:true,minDisplayHeight:78});
+  const paper=panel.querySelector('#counterOrderPad');
+  let minDisplayHeight=205;
+  if(window.matchMedia("(max-width: 690px) and (orientation: portrait)").matches){
+   const dialogStyle=getComputedStyle(dialog);
+   const safeInsets=parseFloat(dialogStyle.paddingTop)+parseFloat(dialogStyle.paddingBottom);
+   const visibleHeight=Math.min(dialog.clientHeight,window.visualViewport?.height??dialog.clientHeight);
+   const controlsHeight=panel.offsetHeight-paper.querySelector("canvas").getBoundingClientRect().height;
+   minDisplayHeight=Math.max(205,Math.floor(visibleHeight-safeInsets-controlsHeight-12));
+  }
+  openPad(paper,sheet.drawing,png=>{sheet.drawing=png;persist();},{undo:true,extend:true,minDisplayHeight,onLimit:message});
   const form=panel.querySelector('#counterForm');
   form.oninput=e=>{
    if(e.target.id==="counterName")sheet.name=e.target.value;

@@ -11,15 +11,21 @@ export function encodeNameDrawing(png) {
  return namePrefix + png.slice(pngPrefix.length);
 }
 
-export function openPad(host, drawing, onChange, {undo=false,extend=false,onLimit=()=>{}}={}) {
+export function openPad(host, drawing, onChange, {undo=false,extend=false,minDisplayHeight=0,onLimit=()=>{}}={}) {
  const canvas = host.querySelector("canvas");
  const clear = host.querySelector("button");
  const context = canvas.getContext("2d");
  const brushRadius = 2.5;
  let activePointer = null;
  const strokes=[];
- const initialHeight=canvas.height;
  const maxHeight=3840;
+ // Set the bitmap height as well as its displayed height, so names keep their proportions.
+ const displayedWidth=canvas.getBoundingClientRect().width;
+ if(minDisplayHeight&&displayedWidth>0){
+  const requiredHeight=Math.ceil(minDisplayHeight*canvas.width/displayedWidth);
+  canvas.height=Math.min(maxHeight,Math.max(canvas.height,requiredHeight));
+ }
+ const initialHeight=canvas.height;
  let background=null, backgroundHeight=0, inkBottom=0;
  let activeStroke=null;
  let previous;
@@ -67,8 +73,8 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,onLimi
   const saved = new Image();
   saved.onload = () => {
    background=saved;
-   backgroundHeight=extend?Math.min(maxHeight,Math.round(saved.naturalHeight*canvas.width/saved.naturalWidth)):initialHeight;
-   if(extend)canvas.height=Math.min(maxHeight,Math.max(initialHeight,backgroundHeight+80));
+   backgroundHeight=Math.min(maxHeight,Math.round(saved.naturalHeight*canvas.width/saved.naturalWidth));
+   canvas.height=Math.min(maxHeight,Math.max(initialHeight,backgroundHeight+(extend?80:0)));
    brush();replay();
    loading = false;
    clear.disabled = undo;
