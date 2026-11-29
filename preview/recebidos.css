@@ -11,6 +11,7 @@ body:has(.review-banner) #signOut,body:has(.review-banner) #installApp{display:n
 .incoming-body details{clear:both}
 .incoming-body{margin:11px 0;flex:1;border-top:1px solid #e0e9e9;padding-top:10px}
 .incoming-body p{margin:3px 0;font-size:15px;line-height:1.4}
+.incoming-item+.incoming-item{margin-top:8px;border-top:1px solid #e0e9e9;padding-top:8px}
 .incoming-body details{margin-top:7px}.incoming-body summary{cursor:pointer;color:#215e6d;font-weight:600;min-height:40px;padding:9px 0}
 .incoming-answer{color:#155e51}
 .incoming-actions{margin-top:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}

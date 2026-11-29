@@ -51,7 +51,7 @@ hash.update(page);
 // A separate review build uses a local store so trial orders never reach the shop.
 let branch=process.env.WORKERS_CI_BRANCH||process.env.CF_PAGES_BRANCH;
 if(!branch){try{branch=execFileSync('git',['branch','--show-current'],{cwd:project,encoding:'utf8'}).trim();}catch{}}
-if(['feat/folha-balcao','feat/telemovel'].includes(branch)||process.argv.includes('--preview-folha')){
+if(['feat/folha-balcao','feat/telemovel','feat/pedido-misto'].includes(branch)||process.argv.includes('--preview-folha')){
  const demo=await build({entryPoints:[resolve(src,'app.js')],bundle:true,platform:'browser',format:'esm',minify:true,write:false,
   inject:[resolve(project,'preview/folha-store.js'),resolve(project,'preview/folha-session.js')],
   plugins:[{name:'isolated-session',setup(builder){
