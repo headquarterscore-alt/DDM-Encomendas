@@ -2,6 +2,8 @@
 
 Aplicação de encomendas para o **Posto 1 · Peixe-Marisco** e o **Posto 2 · Barcas**. A base partilhada atual continua a ser de demonstração.
 
+[Roteiro de melhorias](docs/roteiro.md) · [Fila no telemóvel](docs/telemovel/encomendas.png) · [Folha de balcão no telemóvel](docs/telemovel/folha.png)
+
 ## Alterar a app
 
 | Ficheiro | Função |

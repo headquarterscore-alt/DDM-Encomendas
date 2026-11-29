@@ -38,6 +38,18 @@ export async function fetch(url,options={}){
   const offset=Number(params.get("offset"));
   return reply(found.slice(offset,offset+Number(params.get("limit")||1000)));
  }
+ if(path==="create_order"){
+  const p=body.payload;
+  const previous=rows.find(o=>o.client_token===p.client_token);
+  if(previous)return reply({id:previous.id,duplicate:true});
+  const id=crypto.randomUUID();
+  const {items,...order}=p;
+  const stations=new Set(items.map(item=>item.category==="barcas"?"barcas":"bancada"));
+  rows.unshift({...order,id,ref:"TESTE-"+(rows.length+1),status:"ativa",history_version:0,
+   order_items:items.map((item,position)=>({...item,position})),
+   station_tasks:[...stations].map(station=>({id:crypto.randomUUID(),station,status:"por_iniciar",version:0}))});
+  save();return reply({id});
+ }
  if(path==="create_counter_sheet"){
   const p=body.payload;
   const duplicate=rows.find(o=>o.client_token===p.client_token);

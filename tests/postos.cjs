@@ -33,6 +33,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
  const errors=[];
  try{
   if(!live){
+   await require('./telemovel.cjs')(browser,url,base,fixture);
    await require('./auth.cjs').testLogin(browser,url,base);
    for(const context of contexts)await require('./auth.cjs').prepareSession(context);
   }

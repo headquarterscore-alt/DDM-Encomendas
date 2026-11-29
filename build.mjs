@@ -29,11 +29,15 @@ const must = (text, needle) => {
   return text;
 };
 const logo = 'data:image/png;base64,' + readFileSync(resolve(src, 'marca.png')).toString('base64');
-const cssTag = '<link rel="stylesheet" href="./estilo.css">';
-let page = must(read('index.html'), cssTag);
-page = must(page, './marca.png')
-  .replace(cssTag, () => '<style>' + read('estilo.css') + '</style>')
-  .replaceAll('./marca.png', logo);
+const styles=['estilo.css','telemovel.css','mobile-forms.css'];
+function inlineStyles(html){
+ for(const file of styles){
+  const tag='<link rel="stylesheet" href="./'+file+'">';
+  html=must(html,tag).replace(tag,()=>'<style>'+read(file)+'</style>');
+ }
+ return html;
+}
+let page = inlineStyles(must(read('index.html'),'./marca.png')).replaceAll('./marca.png',logo);
 for (const file of ['app.js', 'install.js']) {
   const tag = '<script type="module" src="./' + file + '"></script>';
   must(page, tag);
@@ -47,14 +51,14 @@ hash.update(page);
 // A separate review build uses a local store so trial orders never reach the shop.
 let branch=process.env.WORKERS_CI_BRANCH||process.env.CF_PAGES_BRANCH;
 if(!branch){try{branch=execFileSync('git',['branch','--show-current'],{cwd:project,encoding:'utf8'}).trim();}catch{}}
-if(branch==='feat/folha-balcao'||process.argv.includes('--preview-folha')){
+if(['feat/folha-balcao','feat/telemovel'].includes(branch)||process.argv.includes('--preview-folha')){
  const demo=await build({entryPoints:[resolve(src,'app.js')],bundle:true,platform:'browser',format:'esm',minify:true,write:false,
   inject:[resolve(project,'preview/folha-store.js'),resolve(project,'preview/folha-session.js')],
   plugins:[{name:'isolated-session',setup(builder){
    builder.onResolve({filter:/team-auth\.js$/},()=>({path:resolve(project,'preview/folha-session.js')}));
   }}]});
  const inboxCss=readFileSync(resolve(project,'preview/recebidos.css'),'utf8');
- let review=read('index.html').replace(cssTag,()=>'<style>'+read('estilo.css')+inboxCss+'</style>').replaceAll('./marca.png',logo)
+ let review=inlineStyles(read('index.html')).replace('</head>',()=>'<style>'+inboxCss+'</style></head>').replaceAll('./marca.png',logo)
   .replace('<script type="module" src="./install.js"></script>','')
   .replace('<script type="module" src="./app.js"></script>',()=>'<script type="module">'+demo.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
  review=review.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">');

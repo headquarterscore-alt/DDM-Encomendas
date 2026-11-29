@@ -1,0 +1,62 @@
+/* Order sheets use the available phone screen, including when the keyboard is open. */
+@media (max-width: 690px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
+  #dialog[open] {
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    overscroll-behavior: contain;
+    scroll-padding-block-end: 84px;
+  }
+
+  #dialog .modal-head { align-items: center; padding: 12px 16px; }
+  #dialog .modal-head h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+  #dialog .modal-body, #dialog .counter-form { padding: 16px; }
+  #dialog .field input, #dialog .field textarea, #dialog .field select { font-size: 16px; }
+  #dialog .field input, #dialog .field select, #dialog .checkfield { min-height: 56px; }
+  #dialog .form-foot, #dialog .counter-bottom { align-items: stretch; }
+  #dialog .form-foot .btn, #dialog .counter-bottom .btn, #dialog .item-actions .btn {
+    min-width: 0;
+    min-height: 56px;
+    justify-content: center;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  #dialog .cart-row .textbtn { min-height: 44px; }
+  #dialog .counter-recents .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+  #dialog .counter-schedule { flex-wrap: wrap; }
+  #dialog .counter-pad .pad-undo { min-height: 44px; width: 44px; }
+  #dialog .boat-options { gap: 6px; }
+  #dialog .boat-options button { min-height: 98px; padding: 5px; font-size: 15px; line-height: 1.2; }
+  #dialog .quiz-options button { padding-inline: 10px; }
+
+  #dialog .counter-footer, #dialog .quiz .form-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 8px 0 max(8px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  #dialog .counter-form [data-sheet-message]:not(:empty) { position: static; }
+  #dialog .counter-bottom .btn.primary { color: #fff; }
+}
+
+@media (max-width: 460px) {
+  /* Give long labels and the numeric keyboard enough width in the catalog. */
+  #dialog #qItemForm .form-grid, #dialog #qOrderForm .form-grid { grid-template-columns: 1fr; }
+  #dialog #qOrderForm .form-grid:has(input[type="time"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #dialog #qOrderForm .form-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  #dialog .item-actions .btn { flex-basis: 100%; }
+  #dialog .quiz progress { margin-bottom: 16px; }
+}
+
+@media (max-width: 690px) and (max-height: 480px), (pointer: coarse) and (max-width: 960px) and (max-height: 480px) {
+  #dialog .counter-footer, #dialog .quiz .form-foot { position: static; }
+}
