@@ -43,6 +43,21 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   if(!sheet.day||sheet.day===today())return "Hoje";
   return sheet.day.split("-").reverse().slice(0,2).join("/");
  }
+ async function previousDrawing(contact){
+  const query=new URLSearchParams({
+   select:"counter_sheet",counter_contact_id:"eq."+contact,counter_sheet:"not.is.null",
+   trashed_at:"is.null",status:"in.(ativa,entregue)",business_date:"lte."+today(),
+   order:"business_date.desc,counter_time_unset.asc,scheduled_time.desc,id.desc",limit:"1"
+  });
+  const rows=await rest("orders?"+query);
+  if(!rows.length)return "";
+  const png=rows[0].counter_sheet;
+  if(!isSheetDrawing(png))throw Error("Folha inválida");
+  const image=new Image();
+  image.src=png;
+  await image.decode();
+  return png;
+ }
  function draw(){
   const client=sheet.kind==="particular";
   const named=sheet.selected;
@@ -55,13 +70,55 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    <div class="counter-schedule"><label class="field"><span id="sheetDayLabel">${dayLabel()}</span><input type="date" aria-label="Dia de levantamento" id="sheetDay" required min="${today()}" max="${lastDay()}" value="${esc(sheet.day)}"></label>
    <label class="field"><span id="sheetTimeLabel">${esc(sheet.time)||"+ Hora"}</span><input type="time" id="sheetTime" aria-label="Hora de levantamento" value="${esc(sheet.time)}"></label>
    ${named?'<button type="button" class="text-action counter-change" data-other>Alterar contacto</button>':""}</div>
-   ${pad("counterOrderPad","Escrever o pedido",900,460)}
-   <div class="counter-footer"><p data-sheet-message role="status"></p>
+   <div class="counter-paper">${pad("counterOrderPad","Escrever o pedido",900,460)}
+    ${named?'<button class="btn use-last-sheet" type="button" data-use-last hidden>Usar última folha</button>':""}</div>
+   <div class="counter-footer"><button type="button" class="text-action" data-remove-copy hidden>Retirar cópia</button><p data-sheet-message role="status"></p>
    <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">Guardar</button></div></div></form>`;
   updateRecents();
   const namePad=panel.querySelector('#counterNamePad');
   if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persist();},{undo:true,minDisplayHeight:78});
   const paper=panel.querySelector('#counterOrderPad');
+  const form=panel.querySelector('#counterForm');
+  const reuse=form.querySelector("[data-use-last]"),remove=form.querySelector("[data-remove-copy]");
+  const copiedBase=sheet.copied?sheet.drawing:"";
+  let readVersion=0;
+  function updateCopyActions(){
+   if(reuse){reuse.hidden=!!sheet.drawing;reuse.disabled=false;reuse.textContent="Usar última folha";}
+   remove.hidden=!sheet.copied;
+  }
+  updateCopyActions();
+  if(reuse)reuse.onclick=async()=>{
+   if(reuse.disabled||saving||sheet.drawing)return;
+   const version=++readVersion;
+   const current=()=>version===readVersion&&form.isConnected&&dialog.open&&!sheet.drawing;
+   reuse.disabled=true;reuse.textContent="A carregar…";message("");
+   try{
+    const png=await previousDrawing(sheet.contact);
+    if(!current())return;
+    if(!png){message("Ainda não há uma folha anterior para este contacto.");return;}
+    sheet.drawing=png;sheet.copied=true;persist();draw();
+   }catch{if(current())message("Não foi possível carregar a última folha. Tenta novamente ou escreve o pedido.");}
+   finally{if(current())updateCopyActions();}
+  };
+  remove.onclick=()=>{
+   if(!sheet.copied||saving)return;
+   sheet.drawing="";sheet.copied=false;persist();draw();
+  };
+  const saveButton=form.querySelector('button[type="submit"]');
+  let writingPointer=null;
+  paper.addEventListener("pointerdown",event=>{
+   if(!event.isPrimary||event.button!==0||writingPointer!==null||!event.target.matches("canvas")||!event.target.hasPointerCapture(event.pointerId))return;
+   writingPointer=event.pointerId;
+   saveButton.disabled=remove.disabled=true;
+   if(!sheet.drawing){
+    readVersion++;
+    if(reuse)reuse.hidden=true;
+    message("");
+   }
+  });
+  paper.addEventListener("lostpointercapture",event=>{
+   if(event.pointerId===writingPointer){writingPointer=null;saveButton.disabled=remove.disabled=false;}
+  });
   let minDisplayHeight=205;
   if(window.matchMedia("(max-width: 690px) and (orientation: portrait)").matches){
    const dialogStyle=getComputedStyle(dialog);
@@ -70,8 +127,10 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    const controlsHeight=panel.offsetHeight-paper.querySelector("canvas").getBoundingClientRect().height;
    minDisplayHeight=Math.max(205,Math.floor(visibleHeight-safeInsets-controlsHeight-12));
   }
-  openPad(paper,sheet.drawing,png=>{sheet.drawing=png;persist();},{undo:true,extend:true,minDisplayHeight,onLimit:message});
-  const form=panel.querySelector('#counterForm');
+  openPad(paper,sheet.drawing,png=>{
+   sheet.drawing=png;sheet.copied=!!copiedBase&&png===copiedBase;
+   updateCopyActions();persist();
+  },{undo:true,extend:true,minDisplayHeight,onLimit:message});
   form.oninput=e=>{
    if(e.target.id==="counterName")sheet.name=e.target.value;
    if(e.target.id==="sheetDay"){sheet.day=e.target.value;form.querySelector("#sheetDayLabel").textContent=dayLabel();}
@@ -90,7 +149,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    persist();draw();
   };
   form.onsubmit=async e=>{
-   e.preventDefault();if(saving)return;
+   e.preventDefault();if(saving||saveButton.disabled)return;
    if(!sheet.name.trim()){message("Indique o nome.");return;}
    if(!sheet.drawing){message("Escreva o pedido na folha.");return;}
    if(sheet.drawing.length>450000){message("A folha está demasiado cheia. Reduza o desenho antes de guardar.");return;}
@@ -137,7 +196,9 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
  return {open,directory,historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;historyOrders.clear();}};
 }
 
+function isSheetDrawing(src){
+ return typeof src==="string"&&src.length<=450000&&/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(src);
+}
 export function sheetImage(src){
- return typeof src==="string"&&src.length<=450000&&/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(src)
-  ?`<img class="counter-ink" src="${src}" alt="Pedido manuscrito">`:"";
+ return isSheetDrawing(src)?`<img class="counter-ink" src="${src}" alt="Pedido manuscrito">`:"";
 }

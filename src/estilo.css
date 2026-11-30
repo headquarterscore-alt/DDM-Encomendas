@@ -179,6 +179,9 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .counter-label,.counter-selected{justify-content:space-between;font-weight:650}
 .counter-pad{position:relative;border-radius:9px;border:1px solid #c8d5d9;overflow:hidden;background:repeating-linear-gradient(#fffefa 0 37px,#dfebeb 38px,#fffefa 39px)}
 .counter-pad canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair}
+.counter-paper{position:relative}
+.counter-paper .use-last-sheet{position:absolute;bottom:8px;left:8px;color:#155a70}
+.counter-form [data-use-last][hidden],.counter-form [data-remove-copy][hidden]{display:none}
 .counter-pad .pad-undo{position:absolute;right:4px;top:4px;width:56px;font-size:24px;background:#ffffffeb}.counter-pad .pad-undo:disabled{visibility:hidden}
 .counter-schedule,.counter-bottom{display:flex;align-items:center;gap:10px}
 .counter-schedule .field{display:grid;place-items:center;position:relative;min-width:72px;height:56px;margin:0;border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:0 8px}

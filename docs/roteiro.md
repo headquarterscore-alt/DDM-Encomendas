@@ -27,6 +27,8 @@ A ordem abaixo é uma proposta. Cada número corresponde a uma mudança que a lo
 
 ## Preparação técnica e melhorias em espera
 
+No **+ de Peixe-Marisco**, escolhe um contacto habitual e toca em **Usar última folha**. A app procura a folha com levantamento mais recente até hoje entre os pedidos ativos ou entregues desse contacto. Podes acrescentar instruções à mão e escolher o novo dia ou hora. **Guardar** cria uma nova encomenda.
+
 Em **Histórico**, abre uma encomenda de catálogo de Peixe-Marisco e toca em **Repetir encomenda** para recuperar os vários artigos de uma vez. Revê o dia e a hora e confirma. **Editar artigos** permite mudar, por exemplo, apenas os quilos de gamba. A cópia conserva o contacto, a modalidade de entrega e as notas. O atalho aparece quando o catálogo consegue reproduzir o pedido completo.
 
 Em **Histórico → Mais pedidos**, a equipa escolhe toda a loja ou um restaurante com nome escrito. O período usa a data prevista de cada encomenda ativa ou entregue. Cada produto conta uma vez por encomenda e conserva as quantidades em kg, unidades ou dúzias. As folhas manuscritas e os SMS livres aparecem no fim da consulta com a respetiva contagem.

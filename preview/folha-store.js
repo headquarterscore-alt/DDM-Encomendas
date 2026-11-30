@@ -1,11 +1,12 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
 import {smsDemo,smsKey,readSmsState,readSmsPage,saveSmsState,decideSms,undoSms} from "./sms-store.js";
 import {readReportPage,reportExamples} from "./mais-pedidos.js";
+import {shiftDay} from "../src/datas.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const catalogDemo=["top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
-export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":catalogDemo?`ddm-preview-${catalogDemo}-v1`:"ddm-preview-folhas-v1";
+export const orderDemo=["folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
+export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":orderDemo?`ddm-preview-${orderDemo}-v1`:"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
 export const isCut=()=>testingConnection&&localStorage.getItem(connectionKey)==="1";
@@ -52,11 +53,30 @@ export function acceptSample(id,day,sample){
 }
 export function openPreparationDemo(day){
  const id=day.replaceAll("-","")+"-0000-4000-8000-000000000001";
- const delivered=catalogDemo==="repetir";
+ const delivered=orderDemo==="repetir";
  acceptSample(id,day,{name:demoContact.name,kind:"restaurante",source:"equipa",delivered,time:delivered?"12:00":"18:00",lines:[
   {item:{...fish.item,cut:"em filetes",notes:fish.item.notes+"\nPara forno"}},
   {item:{product:"Gamba da costa",category:"marisco_fresco",quantity:2,unit:"kg"}}
  ]});
+}
+export function openCounterDemo(day){
+ if(localStorage.getItem(storageKey)!==null)return;
+ const paper=document.createElement("canvas");
+ paper.width=900;paper.height=160;
+ const ink=paper.getContext("2d");
+ ink.fillStyle="#102d3d";
+ ink.font='49px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+ ink.fillText("4 robalos de 1 kg cada",28,60,840);
+ ink.fillText("2 kg de gamba da costa",32,134,840);
+ const yesterday=shiftDay(day,-1);
+ const parts=preparation([{product:"Folha de balcão",category:"peixe_fresco",quantity:1,unit:"un"}]);
+ parts.station_tasks[0].status="pronta";
+ parts.station_tasks[0].version=1;
+ const sample={id:crypto.randomUUID(),ref:"TESTE-1",customer_name:demoContact.name,customer_type:demoContact.kind,
+  counter_contact_id:demoContact.contact_id,counter_sheet:paper.toDataURL("image/png"),counter_time_unset:false,
+  business_date:yesterday,scheduled_time:"17:30",source:"equipa",priority:"normal",
+  fulfilment:"recolha",status:"entregue",history_version:2,...parts};
+ localStorage.setItem(storageKey,JSON.stringify([sample]));
 }
 export function openReportDemo(day){
  const marker=storageKey+"-mes";
@@ -95,10 +115,29 @@ function respond(url,options){
    return reply(rows.filter(row=>!row.trashed_at&&requested.has(row.id))
     .map(({id,business_date,sms_inbox_id})=>({id,business_date,sms_inbox_id})));
   }
-  let found=rows.filter(o=>!o.trashed_at&&["business_date","id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
-  if(params.has("order"))found.sort((a,b)=>b.business_date.localeCompare(a.business_date)||b.ref.localeCompare(a.ref));
+  const through=params.get("business_date")?.match(/^lte\.(.+)$/)?.[1];
+  let found=rows.filter(o=>!o.trashed_at&&["id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
+  if(through)found=found.filter(o=>o.business_date<=through);
+  else if(eq("business_date"))found=found.filter(o=>o.business_date===eq("business_date"));
+  if(params.get("counter_sheet")==="not.is.null")found=found.filter(o=>o.counter_sheet!=null);
+  const status=params.get("status");
+  if(status?.startsWith("in.(")){
+   const allowed=status.slice(4,-1).split(",");
+   found=found.filter(o=>allowed.includes(o.status));
+  }
+  if(params.has("order")){
+   const sort=params.get("order").split(",").map(term=>term.split("."));
+   found.sort((a,b)=>{
+    for(const [key,direction] of sort){
+     const diff=String(a[key]??"").localeCompare(String(b[key]??""));
+     if(diff)return direction==="desc"?-diff:diff;
+    }
+    return 0;
+   });
+  }
   const offset=Number(params.get("offset"));
-  return reply(found.slice(offset,offset+Number(params.get("limit")||1000)));
+  const page=found.slice(offset,offset+Number(params.get("limit")||1000));
+  return reply(params.get("select")==="counter_sheet"?page.map(({counter_sheet})=>({counter_sheet})):page);
  }
  const discardedTokens=JSON.parse(localStorage.getItem(discardedTokensKey)||"[]");
  if(path==="trash_order"){
