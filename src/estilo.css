@@ -106,6 +106,9 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .history-actions {margin-top:16px}
 .task-item-copy{min-width:0;overflow-wrap:anywhere;flex:1}
 .task-line>.repeat-item{align-self:center;min-height:56px;flex:none}
+.repeat-order{min-height:56px;margin-block:8px}
+.quick-summary-lines{list-style:none;display:grid;gap:6px;margin:0;padding:0}
+.quick-summary-lines li{display:flex;flex-wrap:wrap;gap:0 8px;overflow-wrap:anywhere}
 .history-actions .btn,#historyConfirm select,#historyConfirm input,.form-foot [data-resume-quick],.form-foot [data-replace-quick] {min-height:56px}
 #otherReason[hidden] {display:none}
 .ticket-completion{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

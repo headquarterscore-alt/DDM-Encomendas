@@ -686,6 +686,7 @@ function drawDetail(){
  ${o.tasks.barcas!==undefined?avoidNote(o)+boatContact(o):contactActions(o)}
  ${o.party?`<p>${esc(o.party)} pessoas · ${esc(occasions[o.occasion]||"")} ${esc(o.occasionOther||"")}</p>`:""}
  ${o.liked.length?`<p>Marisco preferido: ${esc(o.liked.join(", "))}</p>`:""}
+ ${page==="historico"&&canRepeatOrder(o)?`<button type="button" class="btn dark repeat-order" data-repeat-order>${icon("refresh",18)}Repetir encomenda</button>`:""}
  ${Object.keys(o.tasks).sort((a,b)=>a===station?-1:b===station?1:0).map(s=>`<section class="task">${workControls(o,s)}</section>`).join("")}
  <div class="global"><div><small>Estado da encomenda completa</small><strong>${state}</strong></div>${globalState(o)===2&&!o.handed&&!o.cancelled?`<button class="btn primary" data-task="handoff">${icon("bag",16)} ${handoffLabel(o)}</button>`:""}</div>
  ${o.cancelled?`<p>Motivo: ${esc(o.reason)}</p>`:""}
@@ -975,20 +976,29 @@ function canRepeatItem(order,item){
  const p=product(item.product);
  return p?.cat>0&&p.cat<categories.length&&Object.hasOwn(unitKeys,p.unit)&&p.unit===item.unit&&item.qty>0;
 }
+function canRepeatOrder(order){
+ return order?.items.length>=2&&order.items.length<=50&&order.tasks.barcas===undefined
+  &&!order.party&&!order.occasion&&!order.occasionOther&&!order.avoid.length&&!order.liked.length
+  &&order.items.every(item=>canRepeatItem(order,item));
+}
+function repeatedItem(item){
+ return {...qDefault(item.product),qty:item.qty,measure:item.measure||"weight",weight:item.weight??1,
+  cut:item.cut||"",oven:!!item.oven,note:item.note||""};
+}
 function startRepeat(order,item){
- if(!teamSession||busy||!canRepeatItem(order,item))return;
+ if(!teamSession||busy||!(item?canRepeatItem(order,item):canRepeatOrder(order)))return;
  restoreQuick();
  function prepare(){
-  const p=product(item.product);
-  quick={...newQuick(),touched:true,name:order.name,type:order.type,phone:order.phone||"",delivery:order.delivery,address:order.delivery==="Entrega"?order.address||"":""};
-  qEntry={...qDefault(p.id),qty:item.qty,measure:item.measure||"weight",weight:item.weight??1,cut:item.cut||"",oven:!!item.oven,note:item.note||""};
-  qStep=1;qEdit=-1;
+  quick={...newQuick(),touched:true,name:order.name,type:order.type,phone:order.phone||"",delivery:order.delivery,
+   address:order.delivery==="Entrega"?order.address||"":"",items:item?[]:order.items.map(repeatedItem),note:item?"":order.note||""};
+  qEntry=item?repeatedItem(item):null;
+  qStep=item?1:2;qEdit=-1;
   startQuick();
  }
  // Os rascunhos de versões anteriores são sempre preservados até a equipa escolher.
  if(!quick||quick.touched===false){prepare();return;}
  openDialog("repeat-confirm");
- panel.innerHTML=modalHead("Equipa","Tem uma encomenda por terminar")+`<div class="modal-body"><p>Repetir ${esc(label(item))} para ${esc(order.name)} substitui o rascunho do catálogo.</p><div class="form-foot"><button class="btn" type="button" data-resume-quick>Retomar rascunho</button><button class="btn primary" type="button" data-replace-quick>Substituir e repetir</button></div></div>`;
+ panel.innerHTML=modalHead("Equipa","Tem uma encomenda por terminar")+`<div class="modal-body"><p>Repetir ${item?esc(label(item)):"esta encomenda"} para ${esc(order.name)} substitui o rascunho do catálogo.</p><div class="form-foot"><button class="btn" type="button" data-resume-quick>Retomar rascunho</button><button class="btn primary" type="button" data-replace-quick>Substituir e repetir</button></div></div>`;
  panel.querySelector("[data-resume-quick]").onclick=startQuick;
  panel.querySelector("[data-replace-quick]").onclick=prepare;
 }
@@ -1027,8 +1037,8 @@ function drawQuick(){
  <div class="form-grid">${qinput("Telemóvel (opcional)","o.phone",quick.phone,'type="tel" maxlength="25" autocomplete="off" placeholder="9 dígitos ou +indicativo"')}<label class="field"><span>Modalidade</span><select data-qf="o.delivery">${opts(["Levantamento","Entrega"].map(x=>[x,x]),quick.delivery)}</select></label></div>
  ${quick.delivery==="Entrega"?qinput("Morada de entrega","o.address",quick.address,'maxlength="200" autocomplete="street-address" required'):""}
  <div class="form-grid">${qinput("Dia","o.day",quick.day,`type="date" min="${dayNow()}" max="${shiftDay(dayNow(),365)}" required`)}${qinput("Hora pretendida","o.time",quick.time,'type="time" required')}</div><label class="field"><span>Notas de preparação (opcional)</span><textarea data-qf="o.note" maxlength="600" rows="2">${esc(quick.note)}</textarea></label><label class="checkfield"><input type="checkbox" data-qf="o.priority" ${quick.priority?"checked":""}> Encomenda prioritária</label>
- <div class="summary"><strong>${quick.items.length===1?"1 artigo":quick.items.length+" artigos"}</strong><span>${esc(quick.items.map(i=>label(i)).join(" · "))}</span></div>
- <div class="form-foot"><button type="button" class="btn minor" data-qact="prev">Voltar aos artigos</button><button type="submit" class="btn primary" ${busy?"disabled":""}>${icon("check",16)}${busy?"A registar…":"Confirmar encomenda"}</button></div></form>`}</div>`;
+ <div class="summary"><strong>${quick.items.length===1?"1 artigo":quick.items.length+" artigos"}</strong><ul class="quick-summary-lines">${quick.items.map(i=>`<li><b>${esc(label(i))}${product(i.product).cat===0&&i.qty>1?" × "+fmtQty(i.qty):""}</b><span>${esc(lineDescription(i))}</span></li>`).join("")}</ul></div>
+ <div class="form-foot"><button type="button" class="btn minor" data-qact="prev">Editar artigos</button><button type="submit" class="btn primary" ${busy?"disabled":""}>${icon("check",16)}${busy?"A registar…":"Confirmar encomenda"}</button></div></form>`}</div>`;
 }
 async function submitQuick(){
  if(busy||!quick)return;
@@ -1161,11 +1171,14 @@ document.addEventListener("click",async e=>{
   return;
  }
  if(b.dataset.confirm){confirmHistory(findOrder(detailId),b.dataset.confirm);return;}
- if(b.hasAttribute("data-repeat-line")){
+ if(b.matches("[data-repeat-line],[data-repeat-order]")){
   if(page!=="historico"||dialogMode!=="detail"||busy)return;
   const source=findOrder(detailId);
-  const item=source?.items.find(i=>i.line===Number(b.dataset.repeatLine));
-  if(item&&canRepeatItem(source,item))startRepeat(source,item);
+  if(b.hasAttribute("data-repeat-order"))startRepeat(source);
+  else{
+   const item=source?.items.find(i=>i.line===Number(b.dataset.repeatLine));
+   if(item)startRepeat(source,item);
+  }
   return;
  }
  if(b.dataset.detail){openDetail(b.dataset.detail);return;}
