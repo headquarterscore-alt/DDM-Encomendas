@@ -1,8 +1,15 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
-export const storageKey="ddm-preview-folhas-v1";
-export const testingConnection=new URLSearchParams(location.search).get("rede")==="teste";
-export const connectionKey="ddm-preview-offline";
+const query=new URLSearchParams(location.search);
+export const trashDemo=query.get("caixote")==="teste";
+export const offlineTrashDemo=query.get("caixote")==="offline";
+export const storageKey=offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":"ddm-preview-folhas-v1";
+export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
+export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
 export const isCut=()=>testingConnection&&localStorage.getItem(connectionKey)==="1";
+const discardedTokensKey=storageKey+"-tokens-retirados";
+export function editPreview(work){
+ return navigator.locks?navigator.locks.request("ddm-preview-write",work):work();
+}
 const demoContact={contact_id:"2462c668-63fd-4077-b5d4-6d0beb42cf19",kind:"restaurante",name:"Mar Azul"};
 const fish={summary:"4 robalos de 1 kg cada",details:"Amanhados",item:{
  product:"Robalo",category:"peixe_fresco",quantity:4,unit:"kg",cut:"amanhado",notes:"4 peças · cerca de 1 kg por peça"
@@ -39,6 +46,9 @@ export function acceptSample(id,day,sample){
 }
 export async function fetch(url,options={}){
  if(isCut()||!navigator.onLine)throw new TypeError("Sem ligação.");
+ return options.method==="POST"?editPreview(()=>respond(url,options)):respond(url,options);
+}
+function respond(url,options){
  const endpoint=new URL(url),path=endpoint.pathname.split("/").pop(),params=endpoint.searchParams;
  const rows=JSON.parse(localStorage.getItem(storageKey)||"[]");
  const body=JSON.parse(options.body||"{}");
@@ -46,15 +56,40 @@ export async function fetch(url,options={}){
  const save=()=>localStorage.setItem(storageKey,JSON.stringify(rows));
  const eq=key=>params.get(key)?.replace(/^eq\./,"");
  if(path==="counter_contacts"){
-  const contacts=new Map(rows.filter(o=>o.counter_contact_id).map(o=>[o.counter_contact_id,{contact_id:o.counter_contact_id,kind:o.customer_type,name:o.customer_name}]));
+  const contacts=new Map(rows.filter(o=>o.counter_contact_id&&!o.trashed_at).map(o=>[o.counter_contact_id,{contact_id:o.counter_contact_id,kind:o.customer_type,name:o.customer_name}]));
   if(!contacts.has(demoContact.contact_id))contacts.set(demoContact.contact_id,demoContact);
   return reply([...contacts.values()].slice(Number(params.get("offset")),Number(params.get("offset"))+100));
  }
  if(path==="orders"){
-  let found=rows.filter(o=>["business_date","id","counter_contact_id"].every(key=>!eq(key)||eq(key)===o[key]));
+  let found=rows.filter(o=>!o.trashed_at&&["business_date","id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
   if(params.has("order"))found.sort((a,b)=>b.business_date.localeCompare(a.business_date)||b.ref.localeCompare(a.ref));
   const offset=Number(params.get("offset"));
   return reply(found.slice(offset,offset+Number(params.get("limit")||1000)));
+ }
+ const discardedTokens=JSON.parse(localStorage.getItem(discardedTokensKey)||"[]");
+ if(path==="trash_order"){
+  const id=body.p_order_id,token=body.p_client_token;
+  if(Boolean(id)===Boolean(token))return reply({message:"Indique uma encomenda."},400);
+  const original=body.p_original;
+  if(original&&(!["rpc/create_order","rpc/create_counter_sheet"].includes(original.path)||original.payload?.payload?.client_token!==token)){
+   return reply({message:"O pedido original não corresponde à remoção."},400);
+  }
+  const row=rows.find(o=>id?o.id===id:o.client_token===token);
+  if(id&&!row)return reply({message:"Encomenda indisponível."},400);
+  const discard=token||row?.client_token;
+  if(discard&&!discardedTokens.includes(discard)){
+   discardedTokens.push(discard);
+   localStorage.setItem(discardedTokensKey,JSON.stringify(discardedTokens));
+  }
+  if(row&&!row.trashed_at){
+   row.trashed_at=new Date().toISOString();
+   row.history_version++;
+   save();
+  }
+  return reply({trashed:true});
+ }
+ if((path==="create_order"||path==="create_counter_sheet")&&discardedTokens.includes(body.payload?.client_token)){
+  return reply({code:"P0001",message:"Esta encomenda foi retirada."},400);
  }
  if(path==="create_order"){
   const p=body.payload;
@@ -77,13 +112,13 @@ export async function fetch(url,options={}){
   save();return reply({id});
  }
  if(path==="update_task"){
-  const t=rows.flatMap(o=>o.station_tasks).find(t=>t.id===body.p_task_id);
+  const t=rows.filter(o=>!o.trashed_at).flatMap(o=>o.station_tasks).find(t=>t.id===body.p_task_id);
   if(!t||t.version!==body.p_expected_version)return reply({message:"A preparação mudou."},409);
   t.status=body.p_patch.status;t.version++;save();return reply(t);
  }
  if(path==="change_order_status"){
   const o=rows.find(o=>o.id===body.p_order_id);
-  if(!o||o.history_version!==body.p_version)return reply({message:"A encomenda mudou."},409);
+  if(!o||o.trashed_at||o.history_version!==body.p_version)return reply({message:"A encomenda mudou."},409);
   o.status=({handoff:"entregue",undo:"ativa",cancel:"cancelada",reopen:"ativa"})[body.p_action];o.cancel_reason=body.p_reason;o.history_version++;
   save();return reply(o);
  }

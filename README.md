@@ -61,6 +61,10 @@ Na pré-visualização, abre `/experimentar?rede=teste`, toca em **Simular perda
 
 ## Histórico
 
+Para retirar uma encomenda, toca no **caixote** junto ao cliente e depois em **Confirmar remoção**. A confirmação identifica a referência, o cliente, o horário e os artigos ou a folha manuscrita. A encomenda sai dos postos e do histórico. O mesmo gesto funciona no histórico de entregues e canceladas e na lista **por enviar**. Sem rede, a remoção fica guardada no aparelho até sincronizar com a loja.
+
+O caixote usa a [migração 006](migrations/006_caixote.sql). A base conserva o registo arquivado. A [reversão](migrations/rollback/006_caixote.sql) repõe a visibilidade dos registos arquivados. Rever e aprovar a migração antes de publicar a interface na loja.
+
 Escolhe o dia e filtra por **Todas**, **Por preparar**, **Prontas**, **Entregues** ou **Canceladas**. Abre a encomenda para ver as ações disponíveis.
 
 Depois de confirmar um levantamento ou entrega, **Desfazer** fica disponível durante oito segundos. No Histórico, abre uma encomenda entregue e confirma **Desfazer levantamento** ou **Desfazer entrega** para a devolver a Prontas.

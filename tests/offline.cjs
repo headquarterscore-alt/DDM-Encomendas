@@ -99,7 +99,7 @@ module.exports = async function testOffline(browser,url,base) {
   await page.goto(url+'/#encomendas/barcas');
   await count(3);
   assert.equal(await page.evaluate(()=>navigator.onLine),false);
-  await page.locator('#pendingOrders summary').click();
+  if(!await page.locator('#pendingOrders').evaluate(box=>box.open))await page.locator('#pendingOrders summary').click();
   assert.equal(await page.locator('#pendingOrders article').count(),3);
   assert.ok(await page.locator('#pendingOrders').getByText('Mar Azul',{exact:true}).isVisible());
 

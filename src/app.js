@@ -92,10 +92,23 @@ const statusKeys=["por_iniciar","em_preparacao","pronta"];
 const unitKeys={"un.":"un","dz.":"dz","kg":"kg"};
 let teamSession=null,sessionEpoch=0;
 let pendingOrders=[];
+let pendingRemovals=[];
+const removedIds=new Set(),removedTokens=new Set();
+const locallyRemoved=row=>removedIds.has(row.id)||removedTokens.has(row.client_token);
 const deliveryQueue=orderDelivery({
  userId:()=>teamSession?.user.id,connected:()=>synced&&navigator.onLine,
  send:sendPending,forgetDraft,onDelivered:()=>void sync(),
- onList:list=>{pendingOrders=list;renderPending();},
+ trash:(token,id,original)=>rest("rpc/trash_order",id?{p_order_id:id}:{p_client_token:token,...(original?{p_original:original}:{})}),
+ onList:(list,removals=[])=>{
+  pendingOrders=list;pendingRemovals=removals;
+  for(const entry of removals){
+   if(entry.orderId)removedIds.add(entry.orderId);
+   else removedTokens.add(entry.token);
+  }
+  const remaining=orders.filter(o=>!locallyRemoved(rawOrders.get(o.id)||o));
+  if(remaining.length!==orders.length){orders=remaining;render();}
+  renderPending();
+ },
  onError:error=>{if(teamSession)notice(error.message);}
 });
 function showSession(next){
@@ -105,6 +118,7 @@ function showSession(next){
  $("#loginPanel").hidden=!!next;$("#signOut").hidden=!next;
  if(previous===next?.user.id)return;
  sessionEpoch++;serial++;fetchDay=null;orders=[];rawOrders.clear();refs.clear();loaded=false;synced=false;networkProblem=false;
+ removedIds.clear();removedTokens.clear();trashTarget=null;
  counter.reset();drafts.clear();draft=null;quick=null;qEntry=null;detailId=null;saveMessage="";savingId=null;clearUndo();lastSync=0;
  if(dialog.open)dialog.close();panel.replaceChildren();main.replaceChildren();
  $("#networkStatus").hidden=true;$("#writeStatus").textContent="";$("#toast").classList.remove("on");
@@ -123,6 +137,7 @@ async function rest(path,payload){
  let j=null;if(text){try{j=JSON.parse(text);}catch{}}
  if(!r.ok&&path==="rpc/create_order"&&j?.code&&j.code!=="P0001")throw Object.assign(Error("Não foi possível registar a encomenda. Confirme os dados e tente novamente."),{status:r.status});
  if(r.status===404&&path==="rpc/create_counter_sheet")throw Object.assign(Error("A folha aguarda a atualização da base de dados."),{status:r.status});
+ if(r.status===404&&path==="rpc/trash_order")throw Object.assign(Error("O caixote aguarda a atualização da base da loja."),{status:r.status});
  if(!r.ok)throw Object.assign(Error(j?.message||"O servidor não respondeu como esperado (erro "+r.status+"). Tenta novamente."),{status:r.status});
  if(text&&j===null)throw Error("Resposta inesperada do servidor. Tenta novamente.");
  return j??{};
@@ -137,7 +152,11 @@ function convertRow(o){
  return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
  return {id,taskVersions,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
 }
-async function readOne(uuid){const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));return convertRow(rows[0]);}
+async function readOne(uuid){
+ const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));
+ if(!rows[0]||locallyRemoved(rows[0]))throw Error("Esta encomenda já saiu da lista.");
+ return convertRow(rows[0]);
+}
 // O formulário rápido da equipa não tem estes campos. Omiti-los mantém o formato antigo da RPC,
 // que continua a aceitar encomendas sem ocasião, pessoas nem marisco.
 function questionnaireFields(data){
@@ -175,7 +194,7 @@ async function sendPending(entry){
 async function onlineRequest(url,data){
  if(!data){
   const day=new URL(url,"https://demo.invalid").searchParams.get("day");
-  return {orders:(await rest("orders?select=*,station_tasks(*),order_items(*)&business_date=eq."+encodeURIComponent(day))).map(convertRow)};
+  return {orders:(await rest("orders?select=*,station_tasks(*),order_items(*)&business_date=eq."+encodeURIComponent(day))).filter(row=>!row.trashed_at&&!locallyRemoved(row)).map(convertRow)};
  }
  const row=rawOrders.get(url.split("/").at(-1));if(!row)throw Error("Encomenda indisponível.");
  if(["handoff","undo","cancel","reopen"].includes(data.action)){
@@ -227,7 +246,7 @@ async function sync(){
  const data=await request("/api/orders?day="+encodeURIComponent(selected));if(current!==serial||day!==selected)return;
  const changed=JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
  orders=data.orders;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
- if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy)drawDetail();}
+ if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}}
  void deliveryQueue.resume();
  }catch{if(current!==serial||day!==selected)return;synced=false;networkProblem=true;if(!loaded)render();}
  finally{if(fetchDay===selected)fetchDay=null;renderSync();}
@@ -243,18 +262,29 @@ function renderSync(){
  document.querySelectorAll("[data-saving]").forEach(el=>{el.textContent=el.dataset.saving===savingId?saveMessage:"";});
  const status=$("#writeStatus");status.textContent=saveMessage;
 }
+function trashButton(id,pending=false){
+ return `<button type="button" class="trash-button" ${pending?"data-trash-pending":"data-trash-order"}="${esc(id)}" title="Retirar encomenda" aria-label="Retirar encomenda">${icon("trash",21)}</button>`;
+}
 function renderPending(){
  const box=$("#pendingOrders");
- box.hidden=!pendingOrders.length||page==="cliente";
- if(!pendingOrders.length){box.open=false;box.lastElementChild.replaceChildren();return;}
- const attention=pendingOrders.some(entry=>entry.error)?" · Requer atenção":"";
- box.firstElementChild.textContent=pendingOrders.length+" por enviar"+attention;
+ const firstPending=pendingOrders.length&&!Number(box.dataset.orderCount);
+ box.dataset.orderCount=pendingOrders.length;
+ box.hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
+ if(!pendingOrders.length&&!pendingRemovals.length){box.open=false;box.lastElementChild.replaceChildren();return;}
+ if(firstPending)box.open=true;
+ const removals=pendingRemovals.length;
+ const attention=[...pendingOrders,...pendingRemovals].some(entry=>entry.error);
+ box.firstElementChild.textContent=[
+  pendingOrders.length?pendingOrders.length+" por enviar":"",
+  removals?(removals===1?"1 remoção":removals+" remoções")+" por sincronizar":"",
+  attention?"Requer atenção":""
+ ].filter(Boolean).join(" · ");
  box.lastElementChild.innerHTML=pendingOrders.map(entry=>{
   const p=entry.payload.payload;
   const items=p.drawing?sheetImage(p.drawing):p.items.map(i=>esc([i.quantity,i.unit,i.product,i.cut,i.notes].filter(Boolean).join(" "))).join("<br>");
   const retry=entry.error?`<p>${esc(entry.error)}</p><button type="button" class="btn" data-retry-order="${esc(entry.token)}" ${synced?"":"disabled"}>Tentar enviar</button>`:"";
-  return `<article><strong>${displayName(p.name||p.customer_name)}</strong><small>${esc(p.day||p.business_date)} ${esc(p.time||p.scheduled_time||"")}</small><div>${items}</div>${retry}</article>`;
- }).join("");
+  return `<article><div class="trash-heading"><strong>${displayName(p.name||p.customer_name)}</strong>${trashButton(entry.token,true)}</div><small>${esc(p.day||p.business_date)} ${esc(p.time||p.scheduled_time||"")}</small><div>${items}</div>${retry}</article>`;
+ }).join("")+pendingRemovals.filter(entry=>entry.error).map(entry=>`<article><strong>Remoção por sincronizar</strong><p>${esc(entry.error)}</p><button type="button" class="btn" data-retry-order="${esc(entry.token)}" ${synced?"":"disabled"}>Tentar novamente</button></article>`).join("");
 }
 const button=(name,text,act,extra="")=>`<button type="button" class="btn ${extra}" data-act="${act}">${name?icon(name):""}${text}</button>`;
 function header(){
@@ -312,7 +342,7 @@ function orderCard(o,n){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
  return `<article class="ticket ${cls[n]} ${station}-ticket${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
- <button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>
+ <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
  ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${icon(modeIcon(o),18)}${esc(o.delivery)}</span></div>`}
  <div class="ticket-products">${o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:`<div class="ticket-product"><div class="product-heading"><h4>${esc(label(i))}</h4><strong class="product-quantity">${fmtQty(i.qty)} <span>${esc(unit(i))}</span></strong></div><p class="product-cut">Corte: <strong>${esc(i.cut||"Não indicado")}</strong></p>${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`).join("")}</div>
  ${o.sheet?"":station==="barcas"?avoidNote(o):contactActions(o)}
@@ -345,12 +375,12 @@ function boardContent(pending=smsPreview?.cardsFor(day)||[]){
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
  const items=orders.filter(o=>listState==="all"||listState===stateKey(o)).sort(byTime);
- return `${button("users","Clientes e restaurantes","counter-history")}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
+ return `${button("users","Clientes e restaurantes","counter-history")}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
 }
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
  if(!teamSession)return;
- $("#pendingOrders").hidden=!pendingOrders.length||page==="cliente";
+ $("#pendingOrders").hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
  document.querySelectorAll("[data-nav]").forEach(a=>{a.classList.toggle("active",a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  const pending=page==="encomendas"?smsPreview?.cardsFor(day)||[]:[];
@@ -386,6 +416,51 @@ async function mutate(o,action,extra={}){
 }
 function openDialog(mode){dialogMode=mode;dialog.classList.toggle("form-dialog",mode==="order");if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
 const modalHead=(eyebrow,title)=>`<div class="modal-head"><div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
+let trashTarget=null;
+function askTrash(id,entry,order){
+ if(page==="cliente"||!teamSession||(!entry&&!order))return;
+ const data=entry?.payload.payload;
+ const name=data?.name||data?.customer_name||order?.name;
+ const date=data?.day||data?.business_date||order?.day;
+ const time=data?.time||data?.scheduled_time||order?.time||"Hora a combinar";
+ const drawing=data?.drawing||order?.sheet;
+ const items=data?.items?.map(i=>[i.quantity,i.unit,i.product,i.budget?i.budget+" €":"",i.cut].filter(Boolean).join(" "))
+  ||order?.items?.map(i=>label(i)+" · "+lineDescription(i))||[];
+ const ref=entry?"Neste aparelho · "+entry.token.slice(-6):order.ref||code(id);
+ trashTarget={id,entry,epoch:sessionEpoch,saving:false};
+ openDialog("trash");
+ panel.innerHTML=modalHead(esc(ref),"Retirar encomenda?")+`<div class="modal-body trash-confirmation">
+  <strong class="trash-customer">${displayName(name)}</strong>
+  <p>${date?dateText(date,{day:"numeric",month:"long"})+" · ":""}${esc(time)}</p>
+  ${drawing?sheetImage(drawing):`<ul>${items.map(item=>`<li>${esc(item)}</li>`).join("")}</ul>`}
+  <p>A encomenda sai dos postos e do histórico.</p>
+  <p data-trash-error role="alert"></p><div class="trash-actions">
+  <button type="button" class="btn" data-act="close">Manter encomenda</button>
+  <button type="button" class="btn" data-trash-confirm>Confirmar remoção</button></div></div>`;
+ panel.querySelector(".trash-actions [data-act=close]").focus();
+}
+async function commitTrash(){
+ const target=trashTarget;
+ if(!target||target.saving||target.epoch!==sessionEpoch||dialogMode!=="trash")return;
+ target.saving=true;
+ const confirm=panel.querySelector("[data-trash-confirm]");
+ confirm.disabled=true;confirm.textContent="A retirar…";
+ try{
+  if(target.entry)await deliveryQueue.discard(target.entry.token,target.entry);
+  else await deliveryQueue.discardOrder(target.id);
+  if(target.epoch!==sessionEpoch)return;
+  if(target.entry)removedTokens.add(target.entry.token);
+  else removedIds.add(target.id);
+  orders=orders.filter(o=>!locallyRemoved(rawOrders.get(o.id)||o));
+  if(undoAction?.order.id===target.id)clearUndo();
+  if(trashTarget===target&&dialogMode==="trash")dialog.close();
+  render();notice("Remoção guardada.");void sync();
+ }catch(error){
+  if(trashTarget!==target||dialogMode!=="trash"||target.epoch!==sessionEpoch)return;
+  panel.querySelector("[data-trash-error]").textContent=error.message;
+  confirm.disabled=false;confirm.textContent="Confirmar remoção";
+ }finally{target.saving=false;}
+}
 const undoLabel=o=>o.delivery==="Entrega"?"Desfazer entrega":"Desfazer levantamento";
 let undoAction=null,undoTimer;
 function clearUndo(){
@@ -430,7 +505,7 @@ function drawDetail(){
  ${Object.keys(o.tasks).sort((a,b)=>a===station?-1:b===station?1:0).map(s=>`<section class="task">${workControls(o,s)}</section>`).join("")}
  <div class="global"><div><small>Estado da encomenda completa</small><strong>${state}</strong></div>${globalState(o)===2&&!o.handed&&!o.cancelled?`<button class="btn primary" data-task="handoff">${icon("bag",16)} ${handoffLabel(o)}</button>`:""}</div>
  ${o.cancelled?`<p>Motivo: ${esc(o.reason)}</p>`:""}
- <div class="history-actions">${o.cancelled?'<button class="btn" data-task="reopen">Reabrir</button>':o.handed?`<button class="btn" data-confirm="undo">${undoLabel(o)}</button>`:'<button class="btn" data-confirm="cancel">Cancelar encomenda</button>'}</div></div>`;
+ <div class="history-actions">${trashButton(o.id)}${o.cancelled?'<button class="btn" data-task="reopen">Reabrir</button>':o.handed?`<button class="btn" data-confirm="undo">${undoLabel(o)}</button>`:'<button class="btn" data-confirm="cancel">Cancelar encomenda</button>'}</div></div>`;
  dialog.scrollTop=pos;
  renderSync();
 }
@@ -799,6 +874,16 @@ document.addEventListener("click",async e=>{
  if(picker?.showPicker){try{picker.focus();picker.showPicker();e.preventDefault();return;}catch{/* Preferência nativa do navegador. */}}
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
  const b=e.target.closest("button");if(!b)return;
+ if(b.hasAttribute("data-trash-confirm")){await commitTrash();return;}
+ if(b.dataset.trashPending){
+  const entry=pendingOrders.find(item=>item.token===b.dataset.trashPending);
+  if(entry)askTrash(null,entry,null);
+  return;
+ }
+ if(b.dataset.trashOrder){
+  const id=b.dataset.trashOrder;
+  askTrash(id,null,findOrder(id)||counter.historyOrder(id));return;
+ }
  if(b.dataset.retryOrder){b.disabled=true;await deliveryQueue.resume(b.dataset.retryOrder);renderSync();return;}
  if(smsPreview&&b.dataset.act==="simulate-sms"){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
@@ -857,13 +942,13 @@ document.addEventListener("click",async e=>{
  if(act==="focus"){focusMode=!focusMode;try{localStorage.setItem("ddm-modo-posto",String(focusMode))}catch{}document.body.classList.toggle("focus",focusMode);render();try{if(focusMode&&!document.fullscreenElement)await document.documentElement.requestFullscreen();else if(!focusMode&&document.fullscreenElement)await document.exitFullscreen();}catch{}}
 });
 dialog.addEventListener("cancel",e=>{if(busy||counter.isSaving())e.preventDefault();});
-dialog.addEventListener("close",()=>{if(!dialog.open){detailId=null;dialogMode="";}});
+dialog.addEventListener("close",()=>{if(!dialog.open){detailId=null;dialogMode="";trashTarget=null;}});
 // O modo posto mantém-se mesmo quando o navegador sai do ecrã inteiro.
 window.addEventListener("hashchange",route);window.addEventListener("online",sync);
 window.addEventListener("offline",()=>{++serial;synced=false;networkProblem=true;renderSync();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync();});
 document.querySelector("#retrySync").onclick=sync;
-const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
+const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
  async onSaved(result){
   const epoch=sessionEpoch;
   if(result.id){
