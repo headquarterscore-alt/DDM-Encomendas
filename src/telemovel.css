@@ -11,6 +11,10 @@
 .queue-days [aria-pressed="true"] { color: white; background: var(--navy); border-color: var(--navy); }
 .queue-days .date-pick:focus-within { outline: 2px solid var(--navy); outline-offset: 2px; }
 
+@media (min-width: 691px) {
+  .queue-days { margin-inline-start: auto; }
+}
+
 @media (max-width: 690px) {
   body {
     --phone-gutter: 12px;

@@ -129,6 +129,7 @@ function showSession(next){
  document.body.classList.toggle("session-locked",!next);
  $("#loginPanel").hidden=!!next;$("#signOut").hidden=!next;
  if(previous===next?.user.id)return;
+ filter="all";
  sessionEpoch++;serial++;fetchDay=null;orders=[];rawOrders.clear();refs.clear();loaded=false;synced=false;networkProblem=false;
  removedIds.clear();removedTokens.clear();trashTarget=null;
  inbox=[];inboxError="";inboxRetryAt=0;lastAcceptedSms=null;savingSms.clear();smsChoices.clear();
@@ -262,15 +263,14 @@ function route(){
   }
   try{focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
   if(raw==="preparacao")history.replaceState(null,"","#encomendas/"+station);
- }else{focusMode=false;}
+ }else{focusMode=false;filter="all";}
  if(wasAllDays!==showingAllDays())clearDayResults();
- filter="all";
  document.body.classList.toggle("focus",focusMode);if(dialog.open)dialog.close();render();sync();if(page==="cliente")startOrder();
  if(page==="historico"&&param==="sms")openSmsHistory();
 }
 function selectStation(s){
  if(!Object.hasOwn(stations,s))return;if(s!==station){clearUndo();lastAcceptedSms=null;}station=s;try{localStorage.setItem("ddm-posto",s)}catch{}
- history.replaceState(null,"","#encomendas/"+s);filter="all";render();
+ history.replaceState(null,"","#encomendas/"+s);render();
 }
 
 let lastSync=0,fetchDay=null,networkProblem=false;
@@ -1227,7 +1227,7 @@ document.addEventListener("click",async e=>{
  if(smsPreview&&b.dataset.decision){
   const result=await smsPreview.decide(b.closest("[data-incoming-id]")?.dataset.incomingId,b.dataset.decision,station);
   if(result?.message)notice(result.message);
-  if(result?.station){selectStation(result.station);await sync();}else render();
+  if(result?.station){filter="all";selectStation(result.station);await sync();}else render();
   return;
  }
  if(b.dataset.station){selectStation(b.dataset.station);return;}
