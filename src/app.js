@@ -165,7 +165,7 @@ function convertRow(o){
  let p=catalog.find(p=>p.name===i.product&&catKeys[p.cat]===i.category);
  if(!p){p={id:"custom-"+i.category+"-"+i.product,cat:catKeys.indexOf(i.category),name:i.product,unit:{"kg":"kg","un":"un.","dz":"dz."}[i.unit]||"un."};catalog.push(p);}
  return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",...(i.category==="peixe_fresco"?readFishNotes(i):{}),people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
- return {id,taskVersions,smsUndoAvailable,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
+ return {id,taskVersions,smsUndoAvailable,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="site"?"Site":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
 }
 async function readVisibleOrder(uuid){
  const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));
@@ -371,7 +371,7 @@ function header(){
  const boat=!list&&station==="barcas";
  const newOrderLabel=boat?"Encomendar barca":"Nova encomenda";
  const sync='<span class="sync" role="status"></span>';
- const connection=smsPreview&&!client&&!list?`<div class="preview-connection">${sync}${button("","Simular SMS","simulate-sms")}</div>`:sync;
+ const connection=smsPreview&&!client&&!list?`<div class="preview-connection">${sync}${button("",smsPreview.simulationLabel,smsPreview.simulationAction)}</div>`:sync;
  return `<div class="pagehead station-header">${focusMode?"":`<h1>${title}</h1>`}<div class="header-date">${icon("calendar",30)}<span data-today></span></div><div class="header-clock" aria-label="Hora atual em Lisboa">${icon("clock",34)}<time data-clock></time></div><div class="head-actions">${connection}${!client&&!list?`<button class="btn square" title="${focusMode?"Sair do modo posto":"Modo posto em ecrã inteiro"}" aria-label="${focusMode?"Sair do modo posto":"Modo posto em ecrã inteiro"}" data-act="focus">${icon(focusMode?"shrink":"expand",30)}</button>`:""}${client?"":`<button type="button" class="btn primary new-order" data-act="${boat?"boat-order":"new"}" aria-label="${newOrderLabel}" title="${newOrderLabel}">${icon("plus",36)}</button>`}</div></div>`;
 }
 function updateClock(){
@@ -454,7 +454,7 @@ function smsTicketText(order,originalOpen){
 function orderCard(o,n,originalOpen){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
- return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
+ return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.channel==="Site"?'<span class="mixed">Site</span>':""}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
  ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
  <div class="ticket-products">${o.sms?smsTicketText(o,originalOpen):o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
@@ -1219,7 +1219,7 @@ document.addEventListener("click",async e=>{
  if(b.dataset.retryOrder){b.disabled=true;await deliveryQueue.resume(b.dataset.retryOrder);renderSync();return;}
  if(b.dataset.undoSms){await undoSms(b);return;}
  if(b.dataset.smsAction){await decideSms(b);return;}
- if(smsPreview&&b.dataset.act==="simulate-sms"){
+ if(smsPreview&&b.dataset.act===smsPreview.simulationAction){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
   if(!showingAllDays()&&day!==dayNow())setDay(dayNow(),true);else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
   return;

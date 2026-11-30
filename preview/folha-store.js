@@ -5,7 +5,8 @@ import {shiftDay} from "../src/datas.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const orderDemo=["dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
+export const orderDemo=!smsDemo&&!trashDemo&&!offlineTrashDemo&&query.get("site")==="teste"?"site":
+ ["dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
 export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":orderDemo?`ddm-preview-${orderDemo}-v1`:"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";

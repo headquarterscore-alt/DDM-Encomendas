@@ -78,7 +78,7 @@
   .station-header .head-actions .sync { font-size: 14px; gap: 5px; }
   .station-header .sync>span { width: 9px; height: 9px; }
   .station-header .preview-connection { gap: 4px; min-width: 0; }
-  .station-header [data-act="simulate-sms"] { min-height: 56px; font-size: 13px; padding: 0 5px; }
+  .station-header .preview-connection .btn { min-height: 56px; font-size: 13px; padding: 0 5px; }
   .station-header .btn.primary.new-order, .station-header .btn.square { width: 56px; height: 56px; border-radius: 11px; flex: none; }
   .station-header .btn.new-order .ico { width: 32px; height: 32px; }
   .stations { gap: 6px; margin-bottom: 10px; }

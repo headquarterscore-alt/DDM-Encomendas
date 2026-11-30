@@ -105,5 +105,6 @@ async function testSingles(browser,url){
 module.exports=async function testInbox(browser,url){
  await testMixed(browser,url);
  await testSingles(browser,url);
+ await require('./pedido-site.cjs')(browser,url+'/experimentar.html');
  console.log('PASS: SMS misto aceite uma vez entre dois postos, artigos por posto, levantamento após ambas as preparações e SMS simples');
 };
