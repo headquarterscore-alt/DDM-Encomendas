@@ -1,13 +1,11 @@
-import {acceptSample,connectionKey,isCut,mixedSample,samples,storageKey,testingConnection} from './folha-store.js';
+import {acceptSample,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
+import {putPending} from '../src/outbox.js';
 
-const key="ddm-preview-incoming-v1";
+const key=offlineTrashDemo?"ddm-preview-caixote-incoming-v1":"ddm-preview-incoming-v1";
+const userId=offlineTrashDemo?"local-preview-caixote-offline":"local-counter-preview";
 const clock=new Intl.DateTimeFormat("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const dayInLisbon=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Lisbon"}).format(new Date());
 const mixedDemo=new URLSearchParams(location.search).get("pedido")==="misto";
-
-function editInbox(edit){
- return navigator.locks?navigator.locks.request(key,edit):edit();
-}
 
 function pendingOrders(){
  const saved=JSON.parse(localStorage.getItem(key)||"[]");
@@ -24,6 +22,29 @@ function openMixedDemo(){
  if(localStorage.getItem(key+"-mixed-day")===day)return;
  addSample(mixedSample,day);
  localStorage.setItem(key+"-mixed-day",day);
+}
+function openTrashDemo(){
+ const day=dayInLisbon();
+ // Stable fixture IDs let reopening the link preserve both active and removed orders.
+ for(const suffix of ["000000000001","000000000002"]){
+  const id=day.replaceAll("-","")+"-0000-4000-8000-"+suffix;
+  acceptSample(id,day,samples[mixedSample]);
+ }
+}
+async function openOfflineTrashDemo(){
+ const day=dayInLisbon(),marker=storageKey+"-dia";
+ if(localStorage.getItem(marker)===day)return;
+ localStorage.setItem(connectionKey,"1");
+ const sample=samples[mixedSample];
+ for(const suffix of ["000000000001","000000000002"]){
+  const token=day.replaceAll("-","")+"-0000-4000-9000-"+suffix;
+  await putPending(userId,"rpc/create_order",{payload:{
+   customer_name:sample.name,customer_type:sample.kind,fulfilment:"recolha",business_date:day,
+   scheduled_time:sample.time,source:"equipa",priority:"normal",client_token:token,
+   items:sample.lines.map(line=>line.item)
+  }});
+ }
+ localStorage.setItem(marker,day);
 }
 function orderCard(order){
  const sample=samples[order.sample];
@@ -55,14 +76,14 @@ export const simulatedOrders={
   return pendingOrders().filter(order=>order.day===day).map(order=>orderCard(order).outerHTML);
  },
  simulate(){
-  return editInbox(()=>{
+  return editPreview(()=>{
    const index=mixedDemo?mixedSample:Number(localStorage.getItem(key+"-next")??mixedSample)%samples.length;
    addSample(index,dayInLisbon());
    if(!mixedDemo)localStorage.setItem(key+"-next",String((index+1)%samples.length));
   });
  },
  decide(id,decision,currentStation){
-  return editInbox(()=>{
+  return editPreview(()=>{
    const pending=pendingOrders(),order=pending.find(o=>o.id===id);
    if(!order)return;
    if(decision==="contact"){
@@ -82,10 +103,7 @@ export const simulatedOrders={
  }
 };
 
-export function teamAuth(_base,_publicKey,onChange){
- const banner=document.createElement("aside");
- banner.className="review-banner";banner.textContent="Pré-visualização · Pedidos só neste navegador";
- if(testingConnection){
+function addConnectionControl(banner){
   const toggle=document.createElement("button");
   toggle.type="button";
   const update=()=>{toggle.textContent=isCut()?"Restabelecer ligação":"Simular perda de ligação";};
@@ -97,11 +115,20 @@ export function teamAuth(_base,_publicKey,onChange){
   };
   window.addEventListener("storage",event=>{if(event.key===connectionKey)changed();});
   update();banner.append(toggle);
- }
+}
+
+export function teamAuth(_base,_publicKey,onChange){
+ const banner=document.createElement("aside");
+ banner.className="review-banner";banner.textContent="Pré-visualização · Pedidos só neste navegador";
  document.body.prepend(banner);
  if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});
- const start=()=>onChange({access_token:"local-preview",user:{id:"local-counter-preview"}});
- if(mixedDemo)Promise.resolve(editInbox(openMixedDemo)).then(start);
+ const start=()=>{
+  if(testingConnection)addConnectionControl(banner);
+  onChange({access_token:"local-preview",user:{id:userId}});
+ };
+ if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
+ else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
+ else if(mixedDemo)Promise.resolve(editPreview(openMixedDemo)).then(start);
  else queueMicrotask(start);
  return {reject(){}};
 }

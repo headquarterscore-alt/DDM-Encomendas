@@ -1,7 +1,8 @@
 import {openPad,encodeNameDrawing,decodeNameDrawing} from './handwriting.js';
 
-export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
+export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
  let sheet, contacts=[], revision=0, saving=false;
+ const historyOrders=new Map();
  const key=()=>keyFor("Folha");
  const persist=()=>{try{localStorage.setItem(key(),JSON.stringify(sheet));}catch{}};
  const freshIdentity=()=>({contact:mkKey(),name:"",typed:false});
@@ -107,6 +108,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
  }
  async function directory(){
   const token=++revision;
+  historyOrders.clear();
   openDialog("counter-history");panel.innerHTML=modalHead("Histórico","Clientes e restaurantes")+'<div class="modal-body" data-directory>A carregar…</div>';
   const box=panel.querySelector('[data-directory]');
   try{
@@ -119,16 +121,20 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
     panel.querySelector('[data-contacts-back]').onclick=directory;
     const target=panel.querySelector('[data-contact-orders]');
     async function more(offset){
-     const rows=await rest("orders?select=id,business_date,scheduled_time,counter_time_unset,counter_sheet&counter_contact_id=eq."+encodeURIComponent(c.contact_id)+"&order=business_date.desc,id.desc&limit=20&offset="+offset);
+     const rows=await rest("orders?select=id,ref,business_date,scheduled_time,counter_time_unset,counter_sheet&counter_contact_id=eq."+encodeURIComponent(c.contact_id)+"&order=business_date.desc,id.desc&limit=20&offset="+offset);
      if(!target.isConnected)return;
-     target.insertAdjacentHTML('beforeend',rows.map(o=>`<article class="counter-history-row"><strong>${esc(o.business_date.split("-").reverse().join("/"))} · ${o.counter_time_unset?"Hora a combinar":esc(o.scheduled_time.slice(0,5))}</strong>${sheetImage(o.counter_sheet)}</article>`).join(""));
+     target.insertAdjacentHTML('beforeend',rows.map(o=>{
+      const time=o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5);
+      historyOrders.set(o.id,{id:o.id,ref:o.ref,name:c.name,time,day:o.business_date,sheet:o.counter_sheet});
+      return `<article class="counter-history-row"><div class="trash-heading"><strong>${esc(o.business_date.split("-").reverse().join("/"))} · ${esc(time)}</strong>${trashButton(o.id)}</div>${sheetImage(o.counter_sheet)}</article>`;
+     }).join(""));
      if(rows.length===20){const next=document.createElement('button');next.className="btn";next.textContent="Ver mais";target.append(next);next.onclick=()=>{next.remove();more(offset+20).catch(()=>target.append("Não foi possível carregar as folhas."));};}
     }
     try{await more(0);}catch{target.textContent="Não foi possível carregar as folhas.";}
    };
   }catch{box.textContent="Não foi possível carregar os contactos.";}
  }
- return {open,directory,isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;}};
+ return {open,directory,historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;historyOrders.clear();}};
 }
 
 export function sheetImage(src){

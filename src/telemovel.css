@@ -111,3 +111,21 @@
 #pendingOrders .counter-ink { max-width: 100%; max-height: 240px; object-fit: contain; object-position: left; }
 .station-header .sync svg { color: #147645; flex-shrink: 0; }
 .station-header .sync.off svg { color: #b13530; }
+
+.trash-heading, .history-order { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; }
+.trash-heading .ticket-customer { width:100%; min-width:0; overflow-wrap:anywhere; }
+.trash-button { display:grid; place-items:center; width:48px; min-height:56px; padding:0; border:0; border-radius:8px; background:transparent; color:#a53232; }
+.trash-button:hover, .trash-button:focus-visible { background:#fcecea; }
+.history-order { padding-right:8px; border-bottom:1px solid var(--line); }
+.history-order:last-child, .history-order .table-row { border-bottom:0; }
+.order-table .table-head { width:calc(100% - 62px); }
+.trash-confirmation { display:grid; gap:12px; }
+#dialog[open]:has(.trash-confirmation) { width:min(520px,calc(100% - 24px)); height:auto; max-height:calc(100dvh - 24px); margin:auto; padding:0; border-radius:12px; }
+.trash-confirmation .trash-customer { font-size:22px; overflow-wrap:anywhere; }
+.trash-confirmation ul { margin:0; padding-left:1.2em; max-height:25dvh; overflow:auto; }
+.trash-confirmation .counter-ink { max-height:180px; object-fit:contain; }
+.trash-confirmation [role=alert] { color:#a53232; }
+.trash-confirmation [role=alert]:empty { display:none; }
+.trash-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.trash-actions .btn { flex:1 1 130px; min-height:56px; }
+.trash-actions [data-trash-confirm] { background:#9e302c; border-color:#9e302c; color:white; }
