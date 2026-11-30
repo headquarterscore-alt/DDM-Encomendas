@@ -89,7 +89,9 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 
 .list-tabs,.history-actions {display:flex;flex-wrap:wrap;gap:8px}
 .history-actions {margin-top:16px}
-.history-actions .btn,#historyConfirm select,#historyConfirm input {min-height:56px}
+.task-item-copy{min-width:0;overflow-wrap:anywhere;flex:1}
+.task-line>.repeat-item{align-self:center;min-height:56px;flex:none}
+.history-actions .btn,#historyConfirm select,#historyConfirm input,.form-foot [data-resume-quick],.form-foot [data-replace-quick] {min-height:56px}
 #otherReason[hidden] {display:none}
 .ticket-completion{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .ticket .card-undo,.sms-acceptance .card-undo{min-height:56px;color:#a22e22;background:#fff2ee;border:1px solid #dfaaa2}

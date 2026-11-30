@@ -182,7 +182,7 @@ function orderPayload(data){
   const p=product(i.product),pieces=i.measure==="pieces",boat=p.cat===0;
   return {
    category:catKeys[p.cat],product:label(i),quantity:pieces?Number((i.qty*i.weight).toFixed(2)):i.qty,
-   unit:unitKeys[p.unit],cut:p.cat===1?i.cut.toLowerCase():null,
+   unit:unitKeys[p.unit],cut:p.cat===1?(i.cut?.toLowerCase()||null):null,
    barca_size:boat?({bp:"pequena",bm:"media",bg:"grande"}[i.product]):null,
    meal_type:boat?(i.use==="Petisco"?"petisco":"refeicao"):null,
    people:boat?i.people:null,budget:boat?limitBoatBudget(p.id,i.budget):null,
@@ -622,10 +622,16 @@ function confirmHistory(o,action){
  renderSync();
 }
 function openDetail(id){detailId=id;openDialog("detail");drawDetail();}
+function detailLine(o,item,s,ready){
+ const name=label(item);
+ const repeat=page==="historico"&&canRepeatItem(o,item)
+  ?`<button type="button" class="btn repeat-item" data-repeat-line="${item.line}" aria-label="Repetir ${esc(name)}">${icon("refresh",17)}Repetir</button>`:"";
+ return `<div class="task-line">${icon(ready?"checked":s==="barcas"?"boat":"fish",18)}<div class="task-item-copy"><strong>${esc(name)}${item.qty>1&&s==="barcas"?" × "+fmtQty(item.qty):""}</strong><small>${esc(lineDescription(item))}${s==="barcas"&&item.note?" · "+esc(item.note):""}</small></div>${repeat}</div>`;
+}
 function workControls(o,s){
  const n=o.tasks[s];
  return `<div class="task-head"><h3>${icon(s==="barcas"?"boat":"fish")} ${stations[s]}</h3>${statusPill(n)}</div>
- <div class="task-lines">${o.sheet?sheetImage(o.sheet):o.items.filter(i=>group(i)===s).map(i=>`<div class="task-line">${icon(n===2?"checked":s==="barcas"?"boat":"fish",18)}<div><strong>${esc(label(i))}${i.qty>1&&s==="barcas"?" × "+fmtQty(i.qty):""}</strong><small>${esc(lineDescription(i))}${s==="barcas"&&i.note?" · "+esc(i.note):""}</small></div></div>`).join("")}</div>
+ <div class="task-lines">${o.sheet?sheetImage(o.sheet):o.items.filter(i=>group(i)===s).map(i=>detailLine(o,i,s,n===2)).join("")}</div>
  ${o.handed||o.cancelled?"":`<div class="task-btns">${n===2?`<button class="btn minor" data-task="back" data-s="${s}">Reabrir preparação</button>`:""}${n<2?`<button class="btn dark" data-task="advance" data-s="${s}">${icon("check",15)}Pronta</button>`:""}</div>`}`;
 }
 function drawDetail(){
@@ -882,34 +888,66 @@ function persistQuick(){
 }
 const opts=(items,v)=>items.map(([id,t])=>`<option value="${esc(id)}" ${String(v)===String(id)?"selected":""}>${esc(t)}</option>`).join("");
 const qinput=(label,key,value,attrs="")=>`<label class="field"><span>${label}</span><input data-qf="${key}" value="${esc(value)}" ${attrs}></label>`;
-function qDefault(id){const p=product(id);return {product:id,name:p.name,measure:"weight",weight:1,qty:1,cut:p.cat===1?cuts[0]:"",people:p.cat===0?capacities[p.id]||3:1,use:"Refeição",budget:p.budget||0,note:""};}
+function qDefault(id){
+ const p=product(id);
+ return {product:id,name:p.name,measure:"weight",weight:1,qty:1,cut:p.cat===1?cuts[0]:"",people:p.cat===0?capacities[p.id]||3:1,use:"Refeição",budget:p.budget||0,note:"",
+  ...(p.id.startsWith("custom-")?{catalogEntry:{...p}}:{})};
+}
 function setQuickCut(value){
  qEntry.cut=value;
  const select=panel.querySelector('[data-qf="i.cut"]');
  select.value=value;
- select.closest("details").querySelector("summary").textContent=value+" · Alterar corte ou notas";
+ select.closest("details").querySelector("summary").textContent=(value||"Corte por indicar")+" · Alterar corte ou notas";
  panel.querySelector('[data-qprep="fillet"]').setAttribute("aria-pressed",value==="Em filetes");
  persistQuick();
 }
+function restoreQuick(){
+ if(quick)return;
+ try{
+  const saved=JSON.parse(localStorage.getItem(keyFor("Rapida")));
+  if(!saved?.quick?.requestKey||!Array.isArray(saved.quick.items))return;
+  quick=saved.quick;qEntry=saved.qEntry;qEdit=saved.qEdit??-1;qStep=saved.qStep===2?2:1;
+  for(const item of [...quick.items,qEntry]){
+   if(item?.catalogEntry&&!product(item.product))catalog.push(item.catalogEntry);
+  }
+ }catch{}
+}
+function newQuick(){
+ const t=new Date(Date.now()+3600000);
+ return {requestKey:mkKey(),touched:false,channel:"Equipa",name:"",phone:"",type:"particular",delivery:"Levantamento",address:"",
+  day:day>lisbonDay(t)?day:lisbonDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false,items:[]};
+}
 function startQuick(){
  if(!teamSession)return;
+ restoreQuick();
  if(!quick){
-  try{
-   const saved=JSON.parse(localStorage.getItem(keyFor("Rapida")));
-   if(saved?.quick?.requestKey&&Array.isArray(saved.quick.items)){
-    quick=saved.quick;qEntry=saved.qEntry;qEdit=saved.qEdit??-1;qStep=saved.qStep===2?2:1;
-   }
-  }catch{}
- }
- if(!quick){
-  const t=new Date(Date.now()+3600000);
-  quick={requestKey:mkKey(),channel:"Equipa",name:"",phone:"",type:"particular",delivery:"Levantamento",address:"",
-   day:day>lisbonDay(t)?day:lisbonDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false,items:[]};
-  qStep=1;
+  quick=newQuick();qStep=1;qEdit=-1;
  }
  qError="";
  if(!qEntry&&!quick.items.length)qEntry={...qDefault("robalo"),measure:"pieces"};
  openDialog("order");drawQuick();
+}
+function canRepeatItem(order,item){
+ if(!order?.name||order.sms||order.sheet||decodeNameDrawing(order.name)||!item)return false;
+ const p=product(item.product);
+ return p?.cat>0&&p.cat<categories.length&&Object.hasOwn(unitKeys,p.unit)&&p.unit===item.unit&&item.qty>0;
+}
+function startRepeat(order,item){
+ if(!teamSession||busy||!canRepeatItem(order,item))return;
+ restoreQuick();
+ function prepare(){
+  const p=product(item.product);
+  quick={...newQuick(),touched:true,name:order.name,type:order.type,phone:order.phone||"",delivery:order.delivery,address:order.delivery==="Entrega"?order.address||"":""};
+  qEntry={...qDefault(p.id),qty:item.qty,measure:item.measure||"weight",weight:item.weight??1,cut:item.cut||"",oven:!!item.oven,note:item.note||""};
+  qStep=1;qEdit=-1;
+  startQuick();
+ }
+ // Os rascunhos de versões anteriores são sempre preservados até a equipa escolher.
+ if(!quick||quick.touched===false){prepare();return;}
+ openDialog("repeat-confirm");
+ panel.innerHTML=modalHead("Equipa","Tem uma encomenda por terminar")+`<div class="modal-body"><p>Repetir ${esc(label(item))} para ${esc(order.name)} substitui o rascunho do catálogo.</p><div class="form-foot"><button class="btn" type="button" data-resume-quick>Retomar rascunho</button><button class="btn primary" type="button" data-replace-quick>Substituir e repetir</button></div></div>`;
+ panel.querySelector("[data-resume-quick]").onclick=startQuick;
+ panel.querySelector("[data-replace-quick]").onclick=prepare;
 }
 function qEditor(){
  const p=product(qEntry?.product);
@@ -921,7 +959,9 @@ function qEditor(){
  <div class="quiz-options" role="group" aria-label="Produtos">${catalog.filter(x=>x.cat===p?.cat&&x.name!=="Folha de balcão").map(x=>`<button type="button" data-qproduct="${esc(x.id)}" aria-pressed="${qEntry.name===x.name}">${esc(x.name)}</button>`).join("")}</div>
  ${p&&p.cat!==0?qinput("Produto","i.name",qEntry.name,'required maxlength="100" placeholder="Nome do produto"'):""}</details>`;
  if(!qEntry)return picker;
- const cut=p.cat===1?`<label class="field"><span>Preparação</span><select data-qf="i.cut">${opts(cuts.map(x=>[x,x]),qEntry.cut)}</select></label>`:"";
+ const cutOptions=cuts.map(x=>[x,x]);
+ if(p.cat===1&&!cuts.includes(qEntry.cut))cutOptions.unshift([qEntry.cut,qEntry.cut||"Corte por indicar"]);
+ const cut=p.cat===1?`<label class="field"><span>Preparação</span><select data-qf="i.cut">${opts(cutOptions,qEntry.cut)}</select></label>`:"";
  const instructions=qinput("Instruções do artigo (opcional)","i.note",qEntry.note,'maxlength="200" placeholder="Ex. embalar em separado"');
  return `<div class="editor">${picker}
  ${(!shortcuts.includes(p.id)||qEntry.name!==p.name)?`<strong>${esc(qEntry.name||p.name)}</strong>`:""}
@@ -930,7 +970,7 @@ function qEditor(){
  ${p.cat===1?`<div class="quick-prep" role="group" aria-label="Preparação do artigo">
  <button type="button" data-qprep="fillet" aria-pressed="${qEntry.cut==="Em filetes"}">${icon("fillet",21)} Filetes</button>
  <button type="button" data-qprep="oven" aria-pressed="${qEntry.oven===true}">${icon("oven",21)} Para forno</button></div>`:""}
- <details class="quiz-section"><summary>${p.cat===1?esc(qEntry.cut)+" · Alterar corte ou notas":"Notas do artigo"}</summary>${cut}${instructions}</details>
+ <details class="quiz-section"><summary>${p.cat===1?esc(qEntry.cut||"Corte por indicar")+" · Alterar corte ou notas":"Notas do artigo"}</summary>${cut}${instructions}</details>
  <div class="item-actions"><button type="submit" class="btn outline">${qEdit<0?"Adicionar à encomenda":"Guardar artigo"}</button>
  <button type="submit" class="btn primary" data-qfinish>Continuar</button>${qEdit>=0?'<button type="button" class="btn minor" data-qact="canceledit">Cancelar edição</button>':""}</div></div>`;
 }
@@ -962,7 +1002,7 @@ async function submitQuick(){
 }
 document.addEventListener("input",e=>{
  const t=e.target;
- if(quick&&t.dataset.qf&&t.closest("#qItemForm,#qOrderForm")){const [who,k]=t.dataset.qf.split(".");(who==="i"?qEntry:quick)[k]=t.type==="checkbox"?t.checked:t.value;persistQuick();return;}
+ if(quick&&t.dataset.qf&&t.closest("#qItemForm,#qOrderForm")){const [who,k]=t.dataset.qf.split(".");quick.touched=true;(who==="i"?qEntry:quick)[k]=t.type==="checkbox"?t.checked:t.value;persistQuick();return;}
  if(!t.closest("#quizForm")||!draft)return;
  if(t.dataset.field){const k=t.dataset.field.slice(2);draft[k]=t.type==="checkbox"?t.checked:t.value;}
  if(t.dataset.item!==undefined)draft.items[Number(t.dataset.item)][t.dataset.prop]=t.dataset.prop==="qty"?Number(t.value):t.value;
@@ -1017,6 +1057,7 @@ document.addEventListener("submit",e=>{
   if(!qEntry||busy)return;
   if(qEdit<0&&quick.items.length>=50){notice("Máximo de 50 artigos por encomenda.");return;}
   const item={...qEntry,qty:Number(qEntry.qty),weight:Number(qEntry.weight||1),people:Number(qEntry.people),budget:Number(qEntry.budget)};
+  quick.touched=true;
   if(qEdit>=0)quick.items[qEdit]=item;else quick.items.push(item);
   qEdit=-1;qEntry=null;qStep=e.submitter?.hasAttribute("data-qfinish")?2:1;
   drawQuick();dialog.scrollTop=0;return;
@@ -1069,11 +1110,19 @@ document.addEventListener("click",async e=>{
   return;
  }
  if(b.dataset.confirm){confirmHistory(findOrder(detailId),b.dataset.confirm);return;}
+ if(b.hasAttribute("data-repeat-line")){
+  if(page!=="historico"||dialogMode!=="detail"||busy)return;
+  const source=findOrder(detailId);
+  const item=source?.items.find(i=>i.line===Number(b.dataset.repeatLine));
+  if(item&&canRepeatItem(source,item))startRepeat(source,item);
+  return;
+ }
  if(b.dataset.detail){openDetail(b.dataset.detail);return;}
  if(b.dataset.advance){await mutate(findOrder(b.dataset.advance),"advance",{station:b.dataset.s||station});return;}
  if(b.dataset.handoff){await mutate(findOrder(b.dataset.handoff),"handoff");return;}
  if(b.dataset.task){await mutate(findOrder(detailId),b.dataset.task,{station:b.dataset.s||station});return;}
  if(quick&&b.closest("#dialog")&&busy)return;
+ if(quick&&b.closest("#qItemForm"))quick.touched=true;
  if(quick&&b.dataset.qcategory!==undefined){qEntry=qDefault(catalog.find(p=>p.cat===Number(b.dataset.qcategory)).id);drawQuick();return;}
  if(quick&&(b.dataset.qproduct||b.dataset.shortcut)){
   panel.querySelector(".quick-catalog").open=false;
