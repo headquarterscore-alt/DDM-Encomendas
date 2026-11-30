@@ -51,7 +51,8 @@ hash.update(page);
 // A separate review build uses a local store so trial orders never reach the shop.
 let branch=process.env.WORKERS_CI_BRANCH||process.env.CF_PAGES_BRANCH;
 if(!branch){try{branch=execFileSync('git',['branch','--show-current'],{cwd:project,encoding:'utf8'}).trim();}catch{}}
-if(['feat/folha-balcao','feat/telemovel','feat/pedido-misto'].includes(branch)||process.argv.includes('--preview-folha')){
+const hasReview=['feat/folha-balcao','feat/telemovel','feat/pedido-misto','feat/pedidos-offline'].includes(branch)||process.argv.includes('--preview-folha');
+if(hasReview){
  const demo=await build({entryPoints:[resolve(src,'app.js')],bundle:true,platform:'browser',format:'esm',minify:true,write:false,
   inject:[resolve(project,'preview/folha-store.js'),resolve(project,'preview/folha-session.js')],
   plugins:[{name:'isolated-session',setup(builder){
@@ -63,11 +64,13 @@ if(['feat/folha-balcao','feat/telemovel','feat/pedido-misto'].includes(branch)||
   .replace('<script type="module" src="./app.js"></script>',()=>'<script type="module">'+demo.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
  review=review.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">');
  writeFileSync(resolve(dist,'experimentar.html'),review);
+ hash.update(review);
 }
 const version = 'ddm-postos-' + hash.digest('hex').slice(0, 14);
 must(template, '__DDM_CACHE__');
 must(template, '"__DDM_ASSETS__"');
 const worker = template.replace('__DDM_CACHE__', version)
+  .replace('"__DDM_REVIEW__"', String(hasReview))
   .replace('"__DDM_ASSETS__"', () => JSON.stringify(files.filter(file => file !== "index.html")));
 writeFileSync(resolve(dist, 'sw.js'), worker);
 writeFileSync(resolve(dist, 'index.html'), page);

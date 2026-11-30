@@ -1,4 +1,5 @@
 import {counterSheets,sheetImage} from './folha.js';
+import {orderDelivery} from './envio.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
 import {decodeNameDrawing,encodeNameDrawing,openPad} from './handwriting.js';
@@ -39,6 +40,7 @@ function lineDescription(i){
 }
 
 const paths={
+ wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1"/>',
  warning:'<path d="M12 3 2 21h20L12 3Zm0 7v4m0 3h.01"/>',
  undo:'<path d="M9 5 4 10l5 5m-5-5h10a5 5 0 0 1 0 10h-3"/>',
  columns:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/>',
@@ -89,6 +91,13 @@ const catKeys=["barcas","peixe_fresco","marisco_fresco","marisco_cozido","congel
 const statusKeys=["por_iniciar","em_preparacao","pronta"];
 const unitKeys={"un.":"un","dz.":"dz","kg":"kg"};
 let teamSession=null,sessionEpoch=0;
+let pendingOrders=[];
+const deliveryQueue=orderDelivery({
+ userId:()=>teamSession?.user.id,connected:()=>synced&&navigator.onLine,
+ send:sendPending,forgetDraft,onDelivered:()=>void sync(),
+ onList:list=>{pendingOrders=list;renderPending();},
+ onError:error=>{if(teamSession)notice(error.message);}
+});
 function showSession(next){
  const previous=teamSession?.user.id;
  teamSession=next;
@@ -99,16 +108,21 @@ function showSession(next){
  counter.reset();drafts.clear();draft=null;quick=null;qEntry=null;detailId=null;saveMessage="";savingId=null;clearUndo();lastSync=0;
  if(dialog.open)dialog.close();panel.replaceChildren();main.replaceChildren();
  $("#networkStatus").hidden=true;$("#writeStatus").textContent="";$("#toast").classList.remove("on");
- if(next)route();
+ const epoch=sessionEpoch;
+ deliveryQueue.reset().then(()=>{if(next&&epoch===sessionEpoch)route();});
 }
 async function rest(path,payload){
  const epoch=sessionEpoch,token=teamSession?.access_token;
  if(!token)throw Error("Inicia sessão.");
- let r,text;try{r=await fetch(base+"/rest/v1/"+path,{signal:AbortSignal.timeout(8000),method:payload?"POST":"GET",headers:{apikey:publicKey,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});text=await r.text();}catch{throw Error("Sem ligação à demo. Verifica a ligação à internet e tenta novamente.");}
+ let r,text;try{r=await fetch(base+"/rest/v1/"+path,{signal:AbortSignal.timeout(8000),method:payload?"POST":"GET",headers:{apikey:publicKey,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});text=await r.text();}catch{
+  if(epoch===sessionEpoch){synced=false;networkProblem=true;renderSync();}
+  throw Error("Sem ligação à loja. Verifica a ligação à internet.");
+ }
  if(epoch!==sessionEpoch)throw Error("Inicia sessão.");
  if(r.status===401){auth.reject(token);throw Error("Inicia sessão.");}
  let j=null;if(text){try{j=JSON.parse(text);}catch{}}
- if(!r.ok&&path==="rpc/create_order"&&j?.code&&j.code!=="P0001")throw Error("Não foi possível registar a encomenda. Confirme os dados e tente novamente.");
+ if(!r.ok&&path==="rpc/create_order"&&j?.code&&j.code!=="P0001")throw Object.assign(Error("Não foi possível registar a encomenda. Confirme os dados e tente novamente."),{status:r.status});
+ if(r.status===404&&path==="rpc/create_counter_sheet")throw Object.assign(Error("A folha aguarda a atualização da base de dados."),{status:r.status});
  if(!r.ok)throw Object.assign(Error(j?.message||"O servidor não respondeu como esperado (erro "+r.status+"). Tenta novamente."),{status:r.status});
  if(text&&j===null)throw Error("Resposta inesperada do servidor. Tenta novamente.");
  return j??{};
@@ -131,20 +145,37 @@ function questionnaireFields(data){
  if(data.party===undefined)return phone?{customer_phone:phone}:{};
  return {customer_phone:phone||null,party_size:Number(data.party)||null,occasion:data.occasion,occasion_other:data.occasion==="outro"?(data.occasionOther.trim()||null):null,shellfish_preferred:preferences(data,"liked"),shellfish_avoid:preferences(data,"avoid")};
 }
+function orderPayload(data){
+ const items=data.items.map(i=>{
+  const p=product(i.product),pieces=i.measure==="pieces",boat=p.cat===0;
+  return {
+   category:catKeys[p.cat],product:label(i),quantity:pieces?Number((i.qty*i.weight).toFixed(2)):i.qty,
+   unit:unitKeys[p.unit],cut:p.cat===1?i.cut.toLowerCase():null,
+   barca_size:boat?({bp:"pequena",bm:"media",bg:"grande"}[i.product]):null,
+   meal_type:boat?(i.use==="Petisco"?"petisco":"refeicao"):null,
+   people:boat?i.people:null,budget:boat?limitBoatBudget(p.id,i.budget):null,
+   notes:pieces?[fmtQty(i.qty)+" peças · cerca de "+fmtQty(i.weight)+" kg por peça",i.note].filter(Boolean).join("\n"):i.note
+  };
+ });
+ return {payload:{
+  customer_name:data.name.trim(),customer_type:data.type,fulfilment:data.delivery==="Entrega"?"entrega":"recolha",
+  address:data.delivery==="Entrega"?data.address:"",scheduled_time:data.time,business_date:data.day,
+  source:data.channel==="Cliente"?"cliente":"equipa",priority:data.priority?"alta":"normal",
+  notes:data.note,...questionnaireFields(data),client_token:data.requestKey,items
+ }};
+}
+async function sendPending(entry){
+ if(entry.path==="rpc/create_order"&&!Array.from(rawOrders.values()).some(o=>Object.hasOwn(o,"shellfish_avoid"))){
+  try{await rest("orders?select=shellfish_avoid&limit=0");}
+  catch(e){if(e.status===400)throw Object.assign(Error("O questionário aguarda a atualização da base de dados."),{status:400});throw e;}
+ }
+ if(entry.user!==teamSession?.user.id)throw Error("Inicia sessão.");
+ return rest(entry.path,entry.payload);
+}
 async function onlineRequest(url,data){
  if(!data){
   const day=new URL(url,"https://demo.invalid").searchParams.get("day");
   return {orders:(await rest("orders?select=*,station_tasks(*),order_items(*)&business_date=eq."+encodeURIComponent(day))).map(convertRow)};
- }
- if(url==="/api/orders"){
-  // A RPC antiga aceita chaves desconhecidas. Confirmar a coluna antes de enviar
-  // para não perder o contacto ou o marisco a evitar numa pré-visualização antiga.
-  if(!Array.from(rawOrders.values()).some(o=>Object.hasOwn(o,"shellfish_avoid"))){
-   try{await rest("orders?select=shellfish_avoid&limit=0");}
-   catch(e){if(e.status===400)throw Error("O questionário aguarda a atualização da base de dados.");throw e;}
-  }
-  const r=await rest("rpc/create_order",{payload:{customer_name:data.name.trim(),customer_type:data.type,fulfilment:data.delivery==="Entrega"?"entrega":"recolha",address:data.delivery==="Entrega"?data.address:"",scheduled_time:data.time,business_date:data.day,source:data.channel==="Cliente"?"cliente":"equipa",priority:data.priority?"alta":"normal",notes:data.note,...questionnaireFields(data),client_token:data.requestKey,items:data.items.map(i=>{const p=product(i.product);return {category:catKeys[p.cat],product:label(i),quantity:i.measure==="pieces"?Number((i.qty*i.weight).toFixed(2)):i.qty,unit:unitKeys[p.unit],cut:p.cat===1?i.cut.toLowerCase():null,barca_size:p.cat===0?({bp:"pequena",bm:"media",bg:"grande"}[i.product]):null,meal_type:p.cat===0?(i.use==="Petisco"?"petisco":"refeicao"):null,people:p.cat===0?i.people:null,budget:p.cat===0?(limitBoatBudget(p.id,i.budget)):null,notes:i.measure==="pieces"?[fmtQty(i.qty)+" peças · cerca de "+fmtQty(i.weight)+" kg por peça",i.note].filter(Boolean).join("\n"):i.note};})}});
-  return {order:await readOne(r.id)};
  }
  const row=rawOrders.get(url.split("/").at(-1));if(!row)throw Error("Encomenda indisponível.");
  if(["handoff","undo","cancel","reopen"].includes(data.action)){
@@ -189,6 +220,7 @@ function selectStation(s){
 let lastSync=0,fetchDay=null,networkProblem=false;
 async function sync(){
  if(busy||!teamSession)return;
+ if(!navigator.onLine){synced=false;networkProblem=true;renderSync();return;}
  const selected=day;if(fetchDay===selected)return;fetchDay=selected;
  const current=++serial;
  try{
@@ -196,18 +228,33 @@ async function sync(){
  const changed=JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
  orders=data.orders;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
  if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy)drawDetail();}
+ void deliveryQueue.resume();
  }catch{if(current!==serial||day!==selected)return;synced=false;networkProblem=true;if(!loaded)render();}
  finally{if(fetchDay===selected)fetchDay=null;renderSync();}
 }
 function renderSync(){
  if(!teamSession)return;
  refreshDeadlines();
- document.querySelectorAll(".sync").forEach(el=>{el.classList.toggle("off",!synced);el.innerHTML=`<span></span>${synced?"Ligado":networkProblem?"Sem ligação":"A ligar"}`;el.title=lastSync?"Última leitura às "+new Date(lastSync).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon"}):"Ligação à base de dados da equipa";});
+ document.querySelectorAll(".sync").forEach(el=>{el.classList.toggle("off",!synced);el.innerHTML=icon("wifi",18)+(synced?"Ligado":networkProblem?"Sem ligação":"A ligar");el.title=lastSync?"Última leitura às "+new Date(lastSync).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon"}):"Ligação à base de dados da equipa";});
  const b=document.getElementById("networkStatus");
- b.hidden=!networkProblem;b.querySelector("span").textContent=lastSync?"Sem ligação. A última leitura foi às "+new Date(lastSync).toLocaleTimeString("pt-PT")+". Volta a ligar para guardar alterações.":"Não foi possível carregar as encomendas da equipa. Verifica a ligação e tenta novamente.";
+ b.hidden=!networkProblem;b.querySelector("span").textContent="Podes continuar a registar encomendas neste aparelho.";
  document.querySelectorAll("[data-advance],[data-task],[data-handoff],[data-confirm],[data-quick-undo],#historyConfirm button[type=submit]").forEach(el=>{el.disabled=busy||!synced;});
+ document.querySelectorAll("[data-retry-order]").forEach(el=>{el.disabled=!synced;});
  document.querySelectorAll("[data-saving]").forEach(el=>{el.textContent=el.dataset.saving===savingId?saveMessage:"";});
  const status=$("#writeStatus");status.textContent=saveMessage;
+}
+function renderPending(){
+ const box=$("#pendingOrders");
+ box.hidden=!pendingOrders.length||page==="cliente";
+ if(!pendingOrders.length){box.open=false;box.lastElementChild.replaceChildren();return;}
+ const attention=pendingOrders.some(entry=>entry.error)?" · Requer atenção":"";
+ box.firstElementChild.textContent=pendingOrders.length+" por enviar"+attention;
+ box.lastElementChild.innerHTML=pendingOrders.map(entry=>{
+  const p=entry.payload.payload;
+  const items=p.drawing?sheetImage(p.drawing):p.items.map(i=>esc([i.quantity,i.unit,i.product,i.cut,i.notes].filter(Boolean).join(" "))).join("<br>");
+  const retry=entry.error?`<p>${esc(entry.error)}</p><button type="button" class="btn" data-retry-order="${esc(entry.token)}" ${synced?"":"disabled"}>Tentar enviar</button>`:"";
+  return `<article><strong>${displayName(p.name||p.customer_name)}</strong><small>${esc(p.day||p.business_date)} ${esc(p.time||p.scheduled_time||"")}</small><div>${items}</div>${retry}</article>`;
+ }).join("");
 }
 const button=(name,text,act,extra="")=>`<button type="button" class="btn ${extra}" data-act="${act}">${name?icon(name):""}${text}</button>`;
 function header(){
@@ -303,6 +350,7 @@ function listContent(){
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
  if(!teamSession)return;
+ $("#pendingOrders").hidden=!pendingOrders.length||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
  document.querySelectorAll("[data-nav]").forEach(a=>{a.classList.toggle("active",a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  const pending=page==="encomendas"?smsPreview?.cardsFor(day)||[]:[];
@@ -396,7 +444,17 @@ const steps=["Pessoas","Ocasião","Marisco","Artigos","Contacto e horário","Res
 const stepTitles=["Quantas pessoas são?","Qual é a ocasião?","Que marisco prefere?","Escolha a sua barca","Quando vem levantar a barca?","A sua barca"];
 const drafts=new Map();
 let draftScope="",draftStep=1,hadFormError="";
-const keyFor=scope=>"ddm-questionario-2-"+teamSession.user.id+"-"+scope;
+const keyFor=(scope,user=teamSession.user.id)=>"ddm-questionario-2-"+user+"-"+scope;
+function forgetDraft({user,token,path}){
+ const scopes=path==="rpc/create_counter_sheet"?["Folha"]:["Rapida","Equipa","Cliente"];
+ for(const scope of scopes){
+  const key=keyFor(scope,user);
+  try{
+   const saved=JSON.parse(localStorage.getItem(key));
+   if((saved?.draft||saved?.quick||saved)?.requestKey===token)localStorage.removeItem(key);
+  }catch{}
+ }
+}
 function persistDraft(){
  if(!draft)return;
  const snapshot={draft,step:draftStep};
@@ -572,6 +630,24 @@ function quizClick(b){
  else return;
  hadFormError="";drawForm();
 }
+async function showReceipt(result,data){
+ const epoch=sessionEpoch;
+ let order;
+ if(result.id){
+  try{order=await readOne(result.id);}catch{/* A criação já foi confirmada pela loja. */}
+ }
+ if(!teamSession||epoch!==sessionEpoch||!dialog.open)return;
+ if(order&&data.channel!=="Cliente"){
+  if(day!==order.day){day=order.day;orders=[];loaded=false;}
+  updateOrder(order);
+ }
+ const title=result.queued?"Guardada neste aparelho":"Encomenda confirmada";
+ const ref=order?`<strong class="order-number">${esc(code(order.id))}</strong>`:"";
+ const next=result.queued?"<p>O pedido segue para o posto quando a ligação voltar.</p>":"";
+ dialogMode="success";
+ panel.innerHTML=modalHead("ENCOMENDA",title)+`<div class="modal-body success">${ref}<p>${esc(data.delivery)} · ${esc(data.day)} às ${esc(data.time)}</p>${next}${button("check","Concluir","close","primary")}</div>`;
+ render();
+}
 async function submitOrder(){
  if(busy)return;
  if(draft.day<dayNow()||draft.day>shiftDay(dayNow(),365)){
@@ -580,16 +656,12 @@ async function submitOrder(){
  const pending=draft,scope=draftScope;
  busy=true;hadFormError="";drawForm();
  try{
- const {order:o}=await request("/api/orders",{...pending,items:allItems()});
- if(drafts.get(scope)?.draft.requestKey===pending.requestKey)drafts.delete(scope);
- try{
-  if(JSON.parse(localStorage.getItem(keyFor(scope)))?.draft.requestKey===pending.requestKey)localStorage.removeItem(keyFor(scope));
- }catch{}
+ const result=await deliveryQueue.submit("rpc/create_order",orderPayload({...pending,items:allItems()}));
  if(draft!==pending)return;
+ if(drafts.get(scope)?.draft.requestKey===pending.requestKey)drafts.delete(scope);
  draft=null;draftStep=1;
- if(scope!=="Cliente"){if(day!==o.day){day=o.day;orders=[];loaded=false;}updateOrder(o);}
- dialogMode="success";panel.innerHTML=modalHead("ENCOMENDA REGISTADA","Encomenda confirmada")+`<div class="modal-body success"><strong class="order-number">${esc(code(o.id))}</strong><p>${esc(o.delivery)} · ${esc(o.day)} às ${esc(o.time)}</p>${button("check","Concluir","close","primary")}</div>`;render();await sync();
- }catch(e){hadFormError=e.message||"Não foi possível registar o pedido.";busy=false;drawForm();dialog.scrollTop=0;}finally{busy=false;}
+ await showReceipt(result,pending);
+ }catch(e){if(draft===pending){hadFormError=e.message||"Não foi possível registar o pedido.";busy=false;drawForm();dialog.scrollTop=0;}}finally{busy=false;}
 }
 // Formulário rápido da equipa: um ecrã para os artigos e outro para o cliente e a hora.
 // O posto Barcas e o separador Cliente partilham o questionário, com rascunhos separados.
@@ -661,14 +733,11 @@ async function submitQuick(){
  const pending=quick;busy=true;qError="";drawQuick();
  panel.querySelectorAll("input,select,textarea,button").forEach(el=>el.disabled=true);
  try{
-  const {order:o}=await request("/api/orders",pending);
+  const result=await deliveryQueue.submit("rpc/create_order",orderPayload(pending));
   if(quick!==pending)return;
-  try{localStorage.removeItem(keyFor("Rapida"));}catch{}
   quick=null;qEntry=null;qStep=1;
-  if(day!==o.day){day=o.day;orders=[];loaded=false;}
-  updateOrder(o);
-  dialogMode="success";panel.innerHTML=modalHead("ENCOMENDA REGISTADA","Encomenda confirmada")+`<div class="modal-body success"><strong class="order-number">${esc(code(o.id))}</strong><p>${esc(o.delivery)} · ${esc(o.day)} às ${esc(o.time)}</p>${button("check","Concluir","close","primary")}</div>`;render();await sync();
- }catch(e){qError=e.message||"Não foi possível registar o pedido.";busy=false;drawQuick();dialog.scrollTop=0;}finally{busy=false;}
+  await showReceipt(result,pending);
+ }catch(e){if(quick===pending){qError=e.message||"Não foi possível registar o pedido.";busy=false;drawQuick();dialog.scrollTop=0;}}finally{busy=false;}
 }
 document.addEventListener("input",e=>{
  const t=e.target;
@@ -730,6 +799,7 @@ document.addEventListener("click",async e=>{
  if(picker?.showPicker){try{picker.focus();picker.showPicker();e.preventDefault();return;}catch{/* Preferência nativa do navegador. */}}
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
  const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.retryOrder){b.disabled=true;await deliveryQueue.resume(b.dataset.retryOrder);renderSync();return;}
  if(smsPreview&&b.dataset.act==="simulate-sms"){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
   if(day!==dayNow())setDay(dayNow());else render();
@@ -793,11 +863,15 @@ window.addEventListener("hashchange",route);window.addEventListener("online",syn
 window.addEventListener("offline",()=>{++serial;synced=false;networkProblem=true;renderSync();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync();});
 document.querySelector("#retrySync").onclick=sync;
-const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,maySave:()=>synced,
- async onSaved(id){
-  const o=await readOne(id);++serial;
-  if(day!==o.day){day=o.day;orders=[];loaded=false;}
-  updateOrder(o);filter="all";render();notice("Folha guardada.");void sync();
+const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
+ async onSaved(result){
+  const epoch=sessionEpoch;
+  if(result.id){
+   let o;try{o=await readOne(result.id);}catch{/* A folha já foi registada na loja. */}
+   if(epoch!==sessionEpoch)return;
+   if(o){++serial;if(day!==o.day){day=o.day;orders=[];loaded=false;}updateOrder(o);}
+  }
+  filter="all";render();notice(result.queued?"Folha guardada neste aparelho.":"Folha guardada.");if(result.id)void sync();
  }
 });
 smsPreview?.onChange(()=>{if(page==="encomendas")render();void sync();});

@@ -1,6 +1,6 @@
 import {openPad,encodeNameDrawing,decodeNameDrawing} from './handwriting.js';
 
-export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,maySave}) {
+export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
  let sheet, contacts=[], revision=0, saving=false;
  const key=()=>keyFor("Folha");
  const persist=()=>{try{localStorage.setItem(key(),JSON.stringify(sheet));}catch{}};
@@ -23,12 +23,14 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   const token=++revision;
   if(!sheet){try{sheet=JSON.parse(localStorage.getItem(key()));}catch{}}
   if(!sheet?.requestKey)sheet={...freshIdentity(),requestKey:mkKey(),kind:"particular",drawing:"",day:today(),time:""};
+  if(!contacts.length){try{contacts=JSON.parse(localStorage.getItem(keyFor("Contactos")))||[];}catch{}}
   openDialog("sheet");draw();
   try{
    const list=await loadContacts();
    if(token!==revision||!dialog.open||!panel.querySelector('#counterForm'))return;
    contacts=list;updateRecents();
-  }catch{if(token===revision)message("Não foi possível carregar os contactos habituais.");}
+   try{localStorage.setItem(keyFor("Contactos"),JSON.stringify(["restaurante","particular"].flatMap(kind=>list.filter(c=>c.kind===kind).slice(0,5))));}catch{}
+  }catch{if(token===revision&&!contacts.length)message("Pode escrever o nome deste cliente.");}
  }
  function updateRecents(){
   const box=panel.querySelector('[data-recents]');if(!box)return;
@@ -91,15 +93,13 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    if(!sheet.name.trim()){message("Indique o nome.");return;}
    if(!sheet.drawing){message("Escreva o pedido na folha.");return;}
    if(sheet.drawing.length>450000){message("A folha está demasiado cheia. Reduza o desenho antes de guardar.");return;}
-   if(!maySave()){message("Aguarde a ligação para guardar.");return;}
    const pending=sheet;
    saving=true;panel.inert=true;message("A guardar…");
    try{
-    const result=await rest("rpc/create_counter_sheet",{payload:{client_token:sheet.requestKey,kind:sheet.kind,contact_id:sheet.contact,name:sheet.name.trim(),day:sheet.day,time:sheet.time,drawing:sheet.drawing}});
+    const result=await submit("rpc/create_counter_sheet",{payload:{client_token:sheet.requestKey,kind:sheet.kind,contact_id:sheet.contact,name:sheet.name.trim(),day:sheet.day,time:sheet.time,drawing:sheet.drawing}});
     if(sheet!==pending)return;
-    await onSaved(result.id);
+    await onSaved(result);
     if(sheet!==pending)return;
-    try{localStorage.removeItem(key());}catch{}
     sheet=null;dialog.close();
    }catch(e){if(sheet===pending)message(e.status===404?"A folha aguarda a atualização da base de dados.":e.message);}
    finally{saving=false;panel.inert=false;}

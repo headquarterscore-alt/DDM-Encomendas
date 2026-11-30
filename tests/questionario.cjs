@@ -77,14 +77,19 @@ module.exports=async function testQuestionnaire(browser,url,base){
    const drawnName=await p.getByRole('img',{name:'Nome manuscrito'}).getAttribute('src');
    await click('Voltar');
    await pad.locator('..').getByRole('button',{name:'Limpar desenho'}).waitFor();
-   await click('Continuar');await click('Confirmar encomenda');
+   await click('Continuar');
+   const retried=idx===0?p.waitForResponse(r=>r.url().endsWith('/rpc/create_order')&&r.ok()):null;
+   await click('Confirmar encomenda');
    if(idx===0){
-    await p.getByText('Resposta perdida (teste)',{exact:true}).waitFor();
-    await click('Confirmar encomenda');
+    await p.getByText('Guardada neste aparelho',{exact:true}).waitFor();
+    await p.clock.fastForward(10000);
+    await retried;
+    assert.equal(attempts[0],attempts[1]);
+    assert.equal(submitted.length,1);
+   }else{
+    await p.locator('.order-number').waitFor();
+    assert.equal(await p.locator('.order-number').innerText(),'TESTE-quiz-'+(idx+1));
    }
-   await p.locator('.order-number').waitFor();
-   if(idx===0)assert.equal(attempts[0],attempts[1]);
-   assert.equal(await p.locator('.order-number').innerText(),'TESTE-quiz-'+(idx+1));
    const data=submitted[idx];
    assert.equal(data.customer_name,'ddm-ink:'+drawnName.split(',')[1]);
    assert.equal(data.customer_phone,['+447700900123','+351900000000','+351900000000','+12025550143'][idx]);
