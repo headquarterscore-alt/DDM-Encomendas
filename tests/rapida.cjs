@@ -181,7 +181,42 @@ module.exports=async function testQuick(browser,url,base){
   const card=p.locator('[data-order="'+firstSheet.id+'"]');
   assert.equal(await card.locator('.ticket-deadline').count(),0);
   assert.equal(await card.locator('.counter-ink').getAttribute('src'),firstSheet.counter_sheet);
-  await card.getByRole('button',{name:'Ampliar folha'}).click();await p.locator('#dialog .counter-ink').waitFor();await click('Fechar');
+  const openSheet=card.getByRole('button',{name:'Ampliar folha'});
+  const reader=p.locator('#dialog .sheet-reader');
+  await button('Por preparar').click();
+  const day=await p.locator('#orderDay').inputValue();
+  for(const viewport of [{width:390,height:844},{width:1756,height:700}]){
+   await p.setViewportSize(viewport);
+   await openSheet.click();
+   assert.equal(await reader.locator('h2').innerText(),'Mar Azul');
+   assert.equal(await reader.locator('.modal-head p').count(),0);
+   const img=reader.locator('img[alt="Pedido manuscrito"]');
+   assert.equal(await img.getAttribute('src'),firstSheet.counter_sheet);
+   const size=await img.evaluate(async el=>{
+    await el.decode();
+    const box=el.getBoundingClientRect();
+    return {width:box.width,height:box.height,ratio:el.naturalWidth/el.naturalHeight};
+   });
+   assert.ok(size.width>viewport.width*.9,'o manuscrito ocupa a largura disponível');
+   assert.ok(Math.abs(size.width/size.height-size.ratio)<.01,'proporções do manuscrito');
+   const close=reader.getByRole('button',{name:'Fechar'});
+   assert.ok((await close.boundingBox()).height>=56);
+   assert.ok(await close.evaluate(el=>el===document.activeElement));
+   if(viewport.width>1000){
+    assert.ok(await p.locator('#dialog').evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>0;}),'é possível percorrer a folha comprida');
+    const afterScroll=await close.boundingBox();
+    assert.ok(afterScroll.y>=0&&afterScroll.y+afterScroll.height<=viewport.height,'Fechar continua acessível');
+    await p.keyboard.press('Escape');
+   }else await close.click();
+   await p.locator('#dialog').waitFor({state:'hidden'});
+   assert.ok(await openSheet.evaluate(el=>el===document.activeElement));
+   assert.equal(await button('Por preparar').getAttribute('aria-pressed'),'true');
+   assert.equal(await p.locator('#orderDay').inputValue(),day);
+  }
+  await p.setViewportSize({width:1024,height:900});
+  await card.locator('.ticket-customer').click();
+  await p.locator('#dialog .detail-info').waitFor();
+  await click('Fechar');
   await plus.click();await p.locator('[data-contact]').filter({hasText:'Mar Azul'}).click();await writeOn('#counterOrderPad canvas');
   await p.getByLabel('Hora de levantamento').fill('18:00');await click('Guardar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
@@ -190,6 +225,9 @@ module.exports=async function testQuick(browser,url,base){
   const name=timed.locator('.ticket-customer'),subtitle=timed.locator('.ticket-deadline');
   assert.equal(await subtitle.locator('strong').innerText(),'18:00');
   assert.ok((await name.boundingBox()).y<(await subtitle.boundingBox()).y,'nome antes da hora');
+  await timed.getByRole('button',{name:'Ampliar folha'}).click();
+  assert.equal(await reader.locator('.modal-head p').innerText(),'18:00');
+  await click('Fechar');
   await plus.click();await writeOn('#counterNamePad canvas');await writeOn('#counterOrderPad canvas');await click('Guardar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
   assert.ok(rows.at(-1).customer_name.startsWith('ddm-ink:'));

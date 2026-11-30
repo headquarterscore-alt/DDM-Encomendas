@@ -18,6 +18,17 @@ function addSample(index,day){
  pending.push({id:crypto.randomUUID(),day,receivedAt:Date.now(),sample:index});
  localStorage.setItem(key,JSON.stringify(pending));
 }
+function openReadingDemo(){
+ const day=dayInLisbon(),id=day.replaceAll("-","")+"-0000-4000-8000-000000000001";
+ openCounterDemo(day);
+ const rows=JSON.parse(localStorage.getItem(storageKey)||"[]");
+ if(rows.some(row=>row.id===id))return;
+ const original=rows.find(row=>row.ref==="TESTE-1"&&row.counter_sheet);
+ if(!original)return;
+ rows.unshift({...original,id,ref:"LEITURA-"+day,business_date:day,status:"ativa",history_version:0,
+  station_tasks:[{id:crypto.randomUUID(),station:"bancada",status:"por_iniciar",version:0}]});
+ localStorage.setItem(storageKey,JSON.stringify(rows));
+}
 function openMixedDemo(){
  const day=dayInLisbon();
  if(localStorage.getItem(key+"-mixed-day")===day)return;
@@ -134,6 +145,7 @@ export function teamAuth(_base,_publicKey,onChange){
  else if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
  else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
  else if(orderDemo==="dias")Promise.resolve(editPreview(()=>openDaysDemo(dayInLisbon()))).then(start);
+ else if(orderDemo==="folha"&&new URLSearchParams(location.search).get("ler")==="1")Promise.resolve(editPreview(openReadingDemo)).then(start);
  else if(orderDemo==="folha")Promise.resolve(editPreview(()=>openCounterDemo(dayInLisbon()))).then(start);
  else if(orderDemo==="top")Promise.resolve(editPreview(()=>openReportDemo(dayInLisbon()))).then(start);
  else if(orderDemo)Promise.resolve(editPreview(()=>openPreparationDemo(dayInLisbon()))).then(start);

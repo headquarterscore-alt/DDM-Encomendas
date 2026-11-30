@@ -1,3 +1,12 @@
+.sheet-reader .modal-head { position: sticky; top: 0; z-index: 1; background: white; align-items: center; }
+.sheet-reader .modal-head h2, .sheet-reader .modal-head p { margin: 0; overflow-wrap: anywhere; }
+.sheet-reader .modal-head p { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.sheet-reader .modal-head .btn { flex: none; min-height: 56px; padding-inline: 16px; }
+.sheet-reader-paper { padding: clamp(8px,2vw,24px); }
+@media (min-width: 691px) {
+  #dialog[open]:has(.sheet-reader) { width: calc(100% - 32px); max-width: none; max-height: calc(100dvh - 32px); }
+}
+
 .quick-prep { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 10px 0; }
 .quick-prep button {
   --prep-color: #15566b;
