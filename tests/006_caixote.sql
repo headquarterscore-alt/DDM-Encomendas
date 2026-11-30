@@ -42,6 +42,10 @@ begin
   if not exists(select from public.station_tasks where id=task_id and version=task_version) then
     raise exception 'Alteração parcial das tarefas'; end if;
   begin
+    perform public.change_order_status(removed_id,'cancel',null,1,'Teste');
+    raise exception 'Cancelamento depois da retirada';
+  exception when raise_exception then if sqlerrm<>'Esta encomenda foi retirada.' then raise; end if; end;
+  begin
     perform public.create_order(base||jsonb_build_object('client_token',token));
     raise exception 'Reenvio de encomenda retirada rejeitado incorretamente';
   exception when raise_exception then if sqlerrm<>'Esta encomenda foi retirada.' then raise; end if; end;
@@ -59,6 +63,11 @@ begin
     p_original=>jsonb_build_object('path','rpc/create_counter_sheet','payload',jsonb_build_object('payload',sheet)));
   if result<>'{"trashed":true}'::jsonb or (select count(*) from public.orders)<>existing_count then
     raise exception 'Foi criada uma encomenda ao retirar uma folha local'; end if;
+  base := base||jsonb_build_object('client_token',gen_random_uuid());
+  perform public.trash_order(p_client_token=>base->>'client_token',p_original=>jsonb_build_object(
+    'path','rpc/create_order','payload',jsonb_build_object('payload',base||'{"shellfish_avoid":false}'::jsonb)));
+  if (select count(*) from public.orders)<>existing_count then
+    raise exception 'Retirar um envio inválido criou uma encomenda'; end if;
   begin
     perform public.create_counter_sheet(sheet);
     raise exception 'Folha retirada voltou a entrar';

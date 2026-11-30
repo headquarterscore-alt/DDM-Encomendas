@@ -95,7 +95,10 @@ begin
     end if;
     -- A 005 bloqueia o contacto antes da chave. Respeitar a mesma ordem.
     if original_path='rpc/create_counter_sheet' then
-      perform pg_advisory_xact_lock(hashtextextended(((original_payload->>'contact_id')::uuid)::text,1));
+      begin
+        perform pg_advisory_xact_lock(hashtextextended(((original_payload->>'contact_id')::uuid)::text,1));
+      exception when invalid_text_representation then null; -- folha local que a 005 rejeitou
+      end;
     end if;
   end if;
   if p_client_token is not null then
@@ -107,19 +110,27 @@ begin
       -- Uma PR 16 pode ter perdido a resposta antes da instalação da 006. Usar
       -- a deduplicação da própria RPC antiga para encontrar essa encomenda. A
       -- subtransação é sempre revertida, incluindo tarefas, folhas e novos pedidos.
+      -- Como em qualquer insert revertido, a sequência de referências pode avançar.
       begin
-        if original_path='rpc/create_counter_sheet' then
-          receipt := public.create_counter_sheet(original_payload);
-        else
-          receipt := ddm_006.create_order(original_payload);
-        end if;
+        begin
+          if original_path='rpc/create_counter_sheet' then
+            receipt := public.create_counter_sheet(original_payload);
+          else
+            receipt := ddm_006.create_order(original_payload);
+          end if;
+        exception when raise_exception or data_exception or integrity_constraint_violation then
+          -- Um pedido antigo pode ter sido rejeitado ou ter entretanto passado
+          -- do prazo. Verificar a mesma chave com dados válidos na subtransação
+          -- de consulta. Apenas o recibo de uma duplicação real é aproveitado.
+          receipt := ddm_006.create_order(jsonb_build_object(
+            'client_token',p_client_token,'customer_name','Consulta de remoção','customer_type','particular',
+            'source','equipa','priority','normal','business_date',(now() at time zone 'Europe/Lisbon')::date+1,
+            'scheduled_time','12:00','fulfilment','recolha','items',jsonb_build_array(
+              jsonb_build_object('category','peixe_fresco','product','Robalo','quantity',1,'unit','kg'))));
+        end;
         if (receipt->>'duplicate')::boolean then target := (receipt->>'id')::uuid; end if;
         raise exception using errcode='D6001',message='Fim da consulta de duplicação';
-      exception
-        when sqlstate 'D6001' then null;
-        when raise_exception then
-          -- Uma retirada anterior por id já pode estar protegida pelo gatilho.
-          if sqlerrm<>'Esta encomenda foi retirada.' then raise; end if;
+      exception when sqlstate 'D6001' then null;
       end;
     end if;
   end if;
