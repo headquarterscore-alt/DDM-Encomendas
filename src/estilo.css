@@ -88,7 +88,7 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .history-actions .btn,#historyConfirm select,#historyConfirm input {min-height:56px}
 #otherReason[hidden] {display:none}
 .ticket-completion{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.ticket .card-undo{min-height:56px;color:#a22e22;background:#fff2ee;border:1px solid #dfaaa2}
+.ticket .card-undo,.sms-acceptance .card-undo{min-height:56px;color:#a22e22;background:#fff2ee;border:1px solid #dfaaa2}
 
 .quiz {font-size:18px}
 .quiz progress {display:block;width:100%;height:8px;accent-color:var(--navy);margin-bottom:24px}
@@ -207,6 +207,11 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .sms-order select{min-height:56px;min-width:0;flex:1;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:white;font-weight:650}
 .sms-order .sms-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
 .sms-order .sms-actions .btn{display:grid;align-content:center;min-height:56px;padding:0 3px;font-size:14px}
+.ticket-preparation{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:8px}
+.sms-undo{gap:6px;white-space:normal}
+.sms-acceptance{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:white}
+.sms-acceptance strong,.sms-acceptance small{display:block;overflow-wrap:anywhere}
+.sms-acceptance small{color:var(--muted)}
 .sms-order .sms-accept{background:#166048;border-color:#166048;color:white}
 .sms-order .sms-refuse{color:#933f32}
 .sms-order [data-sms-saving]:not(:empty){margin-top:8px}

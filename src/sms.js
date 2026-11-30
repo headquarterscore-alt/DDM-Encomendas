@@ -1,4 +1,4 @@
-const fields = "id,sender_phone,restaurant_name,body,received_at,status";
+const fields = "id,sender_phone,restaurant_name,body,received_at,status,decision_round";
 const receivedDate = new Intl.DateTimeFormat("pt-PT", {
  timeZone: "Europe/Lisbon", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
 });
@@ -19,7 +19,7 @@ export function smsCard(message, choice, station, today, esc) {
  const day = choice?.day || today;
  const dayLabel = day === today ? "Hoje" : day.split("-").reverse().join("/");
  const phone = /^\+[1-9][0-9]{7,14}$/.test(message.sender_phone) ? message.sender_phone : "";
- return `<article class="ticket sms-order" data-sms-id="${esc(message.id)}">
+ return `<article class="ticket sms-order" tabindex="-1" data-sms-id="${esc(message.id)}" data-decision-round="${esc(message.decision_round ?? 0)}">
   <header><h4>${esc(message.restaurant_name)}</h4><span>${contacted ? "Contactado" : "SMS novo"}</span></header>
   <small>Recebido a ${esc(receivedDate.format(new Date(message.received_at)))}</small>
   <p class="sms-text">${esc(message.body)}</p>

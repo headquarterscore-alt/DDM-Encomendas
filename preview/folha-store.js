@@ -1,5 +1,5 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
-import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms} from "./sms-store.js";
+import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms,undoSms} from "./sms-store.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
@@ -64,6 +64,7 @@ function respond(url,options){
   return reply(pending.slice(offset,offset+Number(params.get("limit")||1000)));
  }
  if(path==="decide_shop_sms"&&smsState)return decideSms(smsState,body,reply);
+ if(path==="undo_shop_sms"&&smsState)return undoSms(smsState,body,reply);
  if(path==="counter_contacts"){
   const contacts=new Map(rows.filter(o=>o.counter_contact_id&&!o.trashed_at).map(o=>[o.counter_contact_id,{contact_id:o.counter_contact_id,kind:o.customer_type,name:o.customer_name}]));
   if(!contacts.has(demoContact.contact_id))contacts.set(demoContact.contact_id,demoContact);
@@ -121,9 +122,10 @@ function respond(url,options){
   save();return reply({id});
  }
  if(path==="update_task"){
-  const t=rows.filter(o=>!o.trashed_at).flatMap(o=>o.station_tasks).find(t=>t.id===body.p_task_id);
+  const order=rows.find(o=>!o.trashed_at&&o.station_tasks.some(t=>t.id===body.p_task_id));
+  const t=order?.station_tasks.find(t=>t.id===body.p_task_id);
   if(!t||t.version!==body.p_expected_version)return reply({message:"A preparação mudou."},409);
-  t.status=body.p_patch.status;t.version++;save();return reply(t);
+  t.status=body.p_patch.status;t.version++;order.history_version++;save();return reply(t);
  }
  if(path==="change_order_status"){
   const o=rows.find(o=>o.id===body.p_order_id);

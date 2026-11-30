@@ -11,7 +11,8 @@ begin
   foreach r in array array['anon','authenticated','service_role'] loop
     if has_schema_privilege(r,'ddm_007','usage')
        or has_function_privilege(r,'public.receive_shop_sms(text,text,text,timestamptz)','execute')<>(r='service_role')
-       or has_function_privilege(r,'public.decide_shop_sms(uuid,text,text,date,time)','execute')<>(r='authenticated')
+       or has_function_privilege(r,'public.decide_shop_sms(uuid,text,text,date,time,integer)','execute')<>(r='authenticated')
+       or has_function_privilege(r,'public.undo_shop_sms(uuid,uuid)','execute')<>(r='authenticated')
        or has_column_privilege(r,'public.sms_inbox','body','select')<>(r='authenticated')
        or has_column_privilege(r,'public.sms_inbox','message_id','select')
        or has_any_column_privilege(r,'public.sms_inbox','insert,update')
@@ -136,6 +137,84 @@ begin
       raise exception 'Uma aceitação foi substituída por uma recusa.';
     exception when raise_exception then if sqlerrm<>'Este SMS já foi decidido.' then raise; end if; end;
   end loop;
+end $$;
+-- Restaura a decisão anterior, permite recusar depois e invalida pedidos antigos dos dois postos.
+do $$
+declare
+  sms uuid;
+  original uuid;
+  second_order uuid;
+  task uuid;
+  task_version integer;
+  receipt jsonb;
+begin
+  select t.msg,m.order_id into strict sms,original from sms_test_ids t join public.sms_inbox m on m.id=t.msg
+    where t.chosen='ambos';
+  select id,version into strict task,task_version from public.station_tasks where order_id=original and station='barcas';
+  receipt := public.undo_shop_sms(sms,original);
+  if receipt<>jsonb_build_object('status','contactado','decision_round',1,'order_id',null,'accepted_station',null)
+     or receipt<>public.undo_shop_sms(sms,original)
+     or exists(select from public.orders where id=original)
+     or exists(select from public.station_tasks where order_id=original)
+     or exists(select from public.order_items where order_id=original) then
+    raise exception 'Anulação incompleta ou repetição incorreta.';
+  end if;
+  begin
+    perform public.update_task(task,task_version,'{"status":"pronta"}');
+    raise exception 'Foi preparada uma encomenda anulada.';
+  exception when raise_exception then if sqlerrm<>'Esta encomenda foi retirada.' then raise; end if; end;
+  begin
+    perform public.decide_shop_sms(sms,'aceitar','barcas');
+    raise exception 'Uma aceitação atrasada repôs a encomenda.';
+  exception when raise_exception then if sqlerrm<>'Este SMS já mudou. Atualiza a fila.' then raise; end if; end;
+
+  receipt := public.decide_shop_sms(sms,'aceitar','bancada',p_expected_round=>1);
+  second_order := (receipt->>'order_id')::uuid;
+  if second_order is null or second_order=original or receipt<>public.decide_shop_sms(sms,'aceitar',p_expected_round=>1)
+     or (select count(*) from public.orders where sms_inbox_id=sms)<>1 then
+    raise exception 'Segunda aceitação incorreta.';
+  end if;
+  begin
+    perform public.undo_shop_sms(sms,original);
+    raise exception 'Anulação antiga alterou a nova aceitação.';
+  exception when raise_exception then if sqlerrm<>'Esta aceitação já mudou. Atualiza a fila.' then raise; end if; end;
+  perform public.undo_shop_sms(sms,second_order);
+  receipt := public.decide_shop_sms(sms,'recusar',p_expected_round=>2);
+  if receipt->>'status'<>'recusado' or exists(select from public.orders where sms_inbox_id=sms) then
+    raise exception 'Recusa após a anulação incorreta.';
+  end if;
+  begin
+    perform public.undo_shop_sms(sms,second_order);
+    raise exception 'Uma anulação repetida reabriu um SMS recusado.';
+  exception when raise_exception then if sqlerrm<>'Esta aceitação já mudou. Atualiza a fila.' then raise; end if; end;
+
+  select t.msg,m.order_id into strict sms,original from sms_test_ids t join public.sms_inbox m on m.id=t.msg
+    where t.chosen='barcas';
+  select id,version into strict task,task_version from public.station_tasks where order_id=original;
+  perform public.update_task(task,task_version,'{"status":"pronta"}');
+  begin
+    perform public.undo_shop_sms(sms,original);
+    raise exception 'Foi anulada uma preparação iniciada.';
+  exception when raise_exception then if sqlerrm not like 'A preparação já mudou.%' then raise; end if; end;
+  if not exists(select from public.orders where id=original and sms_inbox_id=sms)
+     or not exists(select from public.station_tasks where id=task and status='pronta') then
+    raise exception 'Falha no restauro da encomenda preparada após conflito.';
+  end if;
+end $$;
+reset role;
+set local role service_role;
+select public.receive_shop_sms('novo-anular','+351900000001','Teste de anulação direta',now());
+reset role;
+set local role authenticated;
+do $$
+declare sms uuid; first_order uuid;
+begin
+  select id into strict sms from public.sms_inbox where sender_phone='+351900000001' and body='Teste de anulação direta';
+  first_order := (public.decide_shop_sms(sms,'aceitar')->>'order_id')::uuid;
+  if public.undo_shop_sms(sms,first_order)->>'status'<>'novo'
+     or public.decide_shop_sms(sms,'recusar',p_expected_round=>1)->>'status'<>'recusado' then
+    raise exception 'Falha ao anular e recusar o SMS novo.';
+  end if;
 end $$;
 reset role;
 rollback;

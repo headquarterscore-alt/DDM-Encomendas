@@ -48,6 +48,7 @@ module.exports=async function testSmsInbox(browser,url){
   await fishTicket.waitFor();
   assert.ok((await fishTicket.innerText()).includes(message));
   assert.equal(await sms(fish).count(),0);
+  await fishTicket.getByRole('button',{name:/Anular/}).waitFor();
 
   await simulate(boats);
   await sms(boats).waitFor();
@@ -85,6 +86,8 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(accepted.orders.length,2);
 
   await simulate(fish);
+  await act(fish,'contactar');
+  await sms(fish).getByText('Contactado',{exact:true}).waitFor();
   await sms(fish).locator('[data-sms-station]').selectOption('ambos');
   await sms(fish).locator('.sms-schedule summary').click();
   const today=await fish.locator('#orderDay').inputValue();
@@ -99,6 +102,7 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(mixed.counter_time_unset,false);
   assert.equal(mixed.business_date,tomorrow);
   assert.equal(mixed.scheduled_time,'18:00');
+  await fish.locator('[data-undo-sms="'+mixed.id+'"]').waitFor();
   for(const page of [fish,boats]){
    assert.equal(await page.locator('[data-order="'+mixed.id+'"]').count(),0);
    await page.locator('#orderDay').fill(tomorrow);
@@ -107,11 +111,68 @@ module.exports=async function testSmsInbox(browser,url){
    assert.ok((await ticket.innerText()).includes('18:00'));
   }
   assert.deepEqual(mixed.station_tasks.map(t=>t.station).sort(),['bancada','barcas']);
+
+  // Undo from tomorrow's queue. The original message must be immediately actionable.
+  const mixedTicket=page=>page.locator('[data-order="'+mixed.id+'"]');
+  await mixedTicket(fish).getByRole('button',{name:/Anular/}).click();
+  const restored=sms(fish);
+  await restored.getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  assert.equal(await fish.locator('#orderDay').inputValue(),today);
+  assert.equal(await restored.getAttribute('data-sms-id'),mixed.sms_inbox_id);
+  assert.equal(await restored.locator('.sms-text').innerText(),message);
+  await restored.getByText('Contactado',{exact:true}).waitFor();
+  await mixedTicket(boats).waitFor({state:'detached'});
+  await boats.locator('#orderDay').fill(today);
+  await sms(boats).waitFor();
+  await fish.reload();
+  await restored.getByText('Contactado',{exact:true}).waitFor();
+
+  // Route to the other station and undo from the receipt at the sending station.
+  await restored.locator('[data-sms-station]').selectOption('barcas');
+  await act(fish,'aceitar');
+  await restored.waitFor({state:'detached'});
+  const rerouted=(await readState(fish)).orders[0];
+  assert.notEqual(rerouted.id,mixed.id);
+  assert.equal(rerouted.sms_inbox_id,mixed.sms_inbox_id);
+  const remoteTicket=boats.locator('[data-order="'+rerouted.id+'"]');
+  await remoteTicket.waitFor();
+  const receiptUndo=fish.locator('[data-undo-sms="'+rerouted.id+'"]');
+  await receiptUndo.waitFor();
+  assert.equal(await receiptUndo.locator('xpath=ancestor::*[@data-order]').count(),0);
+  await receiptUndo.click();
+  await restored.getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  await remoteTicket.waitFor({state:'detached'});
+  await act(fish,'recusar');
+  await restored.waitFor({state:'detached'});
+  await boats.reload();
+  await boats.locator('[data-order="'+accepted.orders[0].id+'"]').waitFor();
+  assert.equal(await sms(boats).count(),0);
+  const finalState=await readState(fish);
+  const refused=finalState.messages.find(row=>row.id===mixed.sms_inbox_id);
+  assert.equal(refused.status,'recusado');
+  assert.equal(refused.decision_round,2);
+  assert.equal(refused.order_id,null);
+  assert.deepEqual(finalState.orders.filter(row=>!row.trashed_at).map(row=>row.id),[accepted.orders[0].id,first[0].id]);
+
+  // A decision at Barcas cannot remove an order that Peixe-Marisco has worked on.
+  await simulate(boats);
+  await sms(boats).locator('[data-sms-station]').selectOption('ambos');
+  await act(boats,'aceitar');
+  await sms(boats).waitFor({state:'detached'});
+  const workingID=(await readState(boats)).orders[0].id;
+  const working=page=>page.locator('[data-order="'+workingID+'"]');
+  await working(boats).getByRole('button',{name:/Anular/}).waitFor();
+  await working(fish).getByRole('button',{name:'Pronta',exact:true}).click();
+  await working(boats).getByText('Peixe-Marisco: Prontas',{exact:true}).waitFor();
+  const undoOther=working(boats).getByRole('button',{name:/Anular/});
+  assert.ok(!await undoOther.count()||!await undoOther.isEnabled());
+  assert.equal((await readState(boats)).messages[0].status,'aceite');
+
   const other=await context.newPage();
   await other.goto(url+'/experimentar.html?pedido=misto#encomendas/bancada');
   await other.locator('[data-incoming-id]').waitFor();
   assert.equal(await sms(other).count(),0);
   assert.equal(await other.locator('.bancada-ticket').count(),0);
  }finally{await context.close();}
- console.log('PASS: SMS livre, dois toques simultâneos numa só encomenda, contacto, recusa, horário marcado nos dois postos e texto original.');
+ console.log('PASS: SMS livre, duas aceitações simultâneas numa encomenda, anulação em ambos os postos, recusa após reabrir e preservação da preparação.');
 };

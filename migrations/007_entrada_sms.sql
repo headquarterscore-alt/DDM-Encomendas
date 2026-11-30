@@ -26,11 +26,16 @@ create table if not exists ddm_007.sms_inbox (
          (status = 'aceite') = (accepted_station is not null))
 );
 alter table ddm_007.sms_inbox set schema public;
+-- A tabela pode vir de uma reversão da primeira versão da 007.
+alter table public.sms_inbox
+  add column if not exists decision_round integer not null default 0,
+  add column if not exists accepted_from text check (accepted_from in ('novo','contactado')),
+  add column if not exists last_undone_order_id uuid;
 create index if not exists sms_inbox_pending on public.sms_inbox(received_at, id)
   where status in ('novo','contactado');
 alter table public.sms_inbox enable row level security;
 revoke all on public.sms_inbox from public, anon, authenticated, service_role;
-grant select (id,sender_phone,restaurant_name,body,received_at,status,order_id,accepted_station)
+grant select (id,sender_phone,restaurant_name,body,received_at,status,order_id,accepted_station,decision_round)
   on public.sms_inbox to authenticated;
 create policy staff_read_sms on public.sms_inbox for select to authenticated using (true);
 
@@ -67,7 +72,8 @@ begin
 end $$;
 
 create function public.decide_shop_sms(p_id uuid, p_action text, p_station text default 'bancada',
-                                      p_day date default null, p_time time default null)
+                                      p_day date default null, p_time time default null,
+                                      p_expected_round integer default 0)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   msg public.sms_inbox%rowtype;
@@ -81,9 +87,13 @@ begin
   if target_status is null then raise exception 'Escolha aceitar, contactar ou recusar.'; end if;
   select * into msg from public.sms_inbox where id=p_id for update;
   if not found then raise exception 'SMS não encontrado.'; end if;
+  if msg.decision_round is distinct from p_expected_round then
+    raise exception 'Este SMS já mudou. Atualiza a fila.';
+  end if;
   -- O bloqueio mantém a encomenda e a decisão na mesma transação nos dois postos.
   if msg.status=target_status then
-    return jsonb_build_object('status',msg.status,'order_id',msg.order_id,'accepted_station',msg.accepted_station);
+    return jsonb_build_object('status',msg.status,'order_id',msg.order_id,
+                              'accepted_station',msg.accepted_station,'decision_round',msg.decision_round);
   end if;
   if msg.status in ('aceite','recusado') then raise exception 'Este SMS já foi decidido.'; end if;
   if target_status='aceite' then
@@ -107,15 +117,51 @@ begin
     update public.orders set sms_inbox_id=msg.id, notes=msg.body, counter_time_unset=(p_time is null)
       where id=msg.order_id;
     msg.accepted_station := p_station;
+    msg.accepted_from := msg.status;
   end if;
-  update public.sms_inbox set status=target_status, order_id=msg.order_id, accepted_station=msg.accepted_station
+  update public.sms_inbox set status=target_status, order_id=msg.order_id,
+    accepted_station=msg.accepted_station, accepted_from=msg.accepted_from
     where id=p_id;
-  return jsonb_build_object('status',target_status,'order_id',msg.order_id,'accepted_station',msg.accepted_station);
+  return jsonb_build_object('status',target_status,'order_id',msg.order_id,
+                            'accepted_station',msg.accepted_station,'decision_round',msg.decision_round);
+end $$;
+
+create function public.undo_shop_sms(p_id uuid, p_order_id uuid)
+returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  msg public.sms_inbox%rowtype;
+  sale public.orders%rowtype;
+begin
+  select * into msg from public.sms_inbox where id=p_id for update;
+  if not found then raise exception 'SMS não encontrado.'; end if;
+  if p_order_id is not null and msg.status in ('novo','contactado') and msg.last_undone_order_id=p_order_id then
+    return jsonb_build_object('status',msg.status,'order_id',null,'accepted_station',null,'decision_round',msg.decision_round);
+  end if;
+  if msg.status <> 'aceite' or msg.order_id is distinct from p_order_id then
+    raise exception 'Esta aceitação já mudou. Atualiza a fila.';
+  end if;
+
+  -- update_task e change_order_status (002) bloqueiam esta mesma linha antes de agir.
+  select * into sale from public.orders where id=p_order_id for update;
+  if not found or sale.sms_inbox_id is distinct from p_id or sale.trashed_at is not null
+     or sale.status <> 'ativa' or sale.history_version <> 0
+     or exists (select from public.station_tasks where order_id=p_order_id and status<>'por_iniciar') then
+    raise exception 'A preparação já mudou. A aceitação não pode ser anulada.';
+  end if;
+  -- Libertar a ligação única e arquivar a encomenda com as suas tarefas usando a 006.
+  update public.orders set sms_inbox_id=null where id=p_order_id;
+  perform public.trash_order(p_order_id=>p_order_id);
+  update public.sms_inbox set status=coalesce(accepted_from,'novo'), accepted_from=null,
+    order_id=null, accepted_station=null, last_undone_order_id=p_order_id, decision_round=decision_round+1
+    where id=p_id returning * into msg;
+  return jsonb_build_object('status',msg.status,'order_id',null,'accepted_station',null,'decision_round',msg.decision_round);
 end $$;
 
 revoke all on function public.receive_shop_sms(text,text,text,timestamptz),
-  public.decide_shop_sms(uuid,text,text,date,time) from public, anon, authenticated, service_role;
+  public.decide_shop_sms(uuid,text,text,date,time,integer),
+  public.undo_shop_sms(uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function public.receive_shop_sms(text,text,text,timestamptz) to service_role;
-grant execute on function public.decide_shop_sms(uuid,text,text,date,time) to authenticated;
+grant execute on function public.decide_shop_sms(uuid,text,text,date,time,integer),
+  public.undo_shop_sms(uuid,uuid) to authenticated;
 notify pgrst, 'reload schema';
 commit;
