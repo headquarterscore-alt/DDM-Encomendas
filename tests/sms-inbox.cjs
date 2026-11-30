@@ -6,6 +6,51 @@ const simulate=page=>page.locator('.sync + [data-act="simulate-sms"]').click();
 const storageKey='ddm-preview-sms-v1';
 const readState=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),storageKey);
 
+async function setSchedule(page,day,time){
+ const card=sms(page);
+ const schedule=card.locator('.sms-schedule');
+ if(!await schedule.evaluate(el=>el.open))await schedule.locator('summary').click();
+ await card.locator('[data-sms-day]').fill(day);
+ await card.locator('[data-sms-time]').fill(time);
+}
+
+async function testSuggestedSchedule(context,url){
+ const page=await context.newPage();
+ await page.goto(url+'/experimentar.html?horario=teste#encomendas/bancada');
+ const card=sms(page);
+ await card.waitFor();
+ const body=await card.locator('.sms-text').innerText();
+ assert.match(body,/Para amanhã às 18h, queria 4 robalos/);
+ const today=await page.locator('#orderDay').inputValue();
+ const nextDay=new Date(today+'T12:00:00Z');
+ nextDay.setUTCDate(nextDay.getUTCDate()+1);
+ const tomorrow=nextDay.toISOString().slice(0,10);
+ const visibleSchedule=await card.locator('summary').innerText();
+ assert.ok(visibleSchedule.toLowerCase().includes('amanhã')||visibleSchedule.includes(tomorrow.split('-').reverse().join('/')));
+ assert.match(visibleSchedule,/18:00/);
+ assert.equal(await card.locator('[data-sms-day]').inputValue(),tomorrow);
+ assert.equal(await card.locator('[data-sms-time]').inputValue(),'18:00');
+ await act(page,'aceitar');
+ await card.waitFor({state:'detached'});
+ await page.locator('#orderDay').fill(tomorrow);
+ const ticket=page.locator('.bancada-ticket');
+ await ticket.waitFor();
+ assert.match(await ticket.innerText(),/18:00/);
+ assert.equal(await ticket.locator('.sms-text').innerText(),body);
+
+ await page.locator('#orderDay').fill(today);
+ await simulate(page);
+ await card.waitFor();
+ assert.match(await card.locator('.sms-text').innerText(),/Depois combinamos a hora/);
+ assert.match(await card.locator('summary').innerText(),/Hora a combinar/);
+ assert.equal(await card.locator('[data-sms-time]').inputValue(),'');
+ await act(page,'aceitar');
+ await card.waitFor({state:'detached'});
+ await ticket.waitFor();
+ assert.match(await ticket.innerText(),/Hora a combinar/);
+ assert.match(await ticket.locator('.sms-text').innerText(),/Depois combinamos a hora/);
+}
+
 module.exports=async function testSmsInbox(browser,url){
  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
  try{
@@ -24,6 +69,13 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(await fish.locator('[data-incoming-id]').count(),0);
   const target=sms(boats).locator('[data-sms-station]');
   await target.selectOption('bancada');
+  const today=await fish.locator('#orderDay').inputValue();
+  for(const page of [fish,boats]){
+   await setSchedule(page,today,'');
+   await page.getByRole('button',{name:'Todas',exact:true}).click();
+   assert.match(await sms(page).locator('summary').innerText(),/Hora a combinar/);
+   assert.equal(await sms(page).locator('[data-sms-day]').inputValue(),today);
+  }
 
   // Hold both decisions at the shared preview store until both taps have arrived.
   await fish.evaluate(()=>new Promise(started=>{
@@ -40,6 +92,8 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(first.length,1);
   assert.equal(first[0].sms_inbox_id,id);
   assert.equal(first[0].counter_time_unset,true);
+  assert.equal(first[0].business_date,today);
+  assert.equal(first[0].notes,message);
   assert.deepEqual(first[0].station_tasks.map(t=>t.station),['bancada']);
   const fishTicket=fish.locator('.bancada-ticket[data-order="'+first[0].id+'"]');
   await fishTicket.waitFor();
@@ -89,26 +143,24 @@ module.exports=async function testSmsInbox(browser,url){
   await act(fish,'contactar');
   await sms(fish).getByText('Contactado',{exact:true}).waitFor();
   await sms(fish).locator('[data-sms-station]').selectOption('ambos');
-  await sms(fish).locator('.sms-schedule summary').click();
-  const today=await fish.locator('#orderDay').inputValue();
   const date=new Date(today+'T12:00:00Z');
   date.setUTCDate(date.getUTCDate()+1);
   const tomorrow=date.toISOString().slice(0,10);
-  await sms(fish).locator('[data-sms-day]').fill(tomorrow);
-  await sms(fish).locator('[data-sms-time]').fill('18:00');
+  await setSchedule(fish,tomorrow,'17:45');
   await act(fish,'aceitar');
   await sms(fish).waitFor({state:'detached'});
   const mixed=(await readState(fish)).orders[0];
   assert.equal(mixed.counter_time_unset,false);
   assert.equal(mixed.business_date,tomorrow);
-  assert.equal(mixed.scheduled_time,'18:00');
+  assert.equal(mixed.scheduled_time,'17:45');
+  assert.equal(mixed.notes,message);
   await fish.locator('[data-undo-sms="'+mixed.id+'"]').waitFor();
   for(const page of [fish,boats]){
    assert.equal(await page.locator('[data-order="'+mixed.id+'"]').count(),0);
    await page.locator('#orderDay').fill(tomorrow);
    const ticket=page.locator('[data-order="'+mixed.id+'"]');
    await ticket.waitFor();
-   assert.ok((await ticket.innerText()).includes('18:00'));
+   assert.ok((await ticket.innerText()).includes('17:45'));
   }
   assert.deepEqual(mixed.station_tasks.map(t=>t.station).sort(),['bancada','barcas']);
 
@@ -129,6 +181,7 @@ module.exports=async function testSmsInbox(browser,url){
 
   // Route to the other station and undo from the receipt at the sending station.
   await restored.locator('[data-sms-station]').selectOption('barcas');
+  await setSchedule(fish,today,'');
   await act(fish,'aceitar');
   await restored.waitFor({state:'detached'});
   const rerouted=(await readState(fish)).orders[0];
@@ -157,6 +210,7 @@ module.exports=async function testSmsInbox(browser,url){
   // A ready task at Peixe-Marisco protects the order on the other station.
   await simulate(boats);
   await sms(boats).locator('[data-sms-station]').selectOption('ambos');
+  await setSchedule(boats,today,'');
   await act(boats,'aceitar');
   await sms(boats).waitFor({state:'detached'});
   const workingID=(await readState(boats)).orders[0].id;
@@ -201,6 +255,7 @@ module.exports=async function testSmsInbox(browser,url){
   await other.locator('[data-incoming-id]').waitFor();
   assert.equal(await sms(other).count(),0);
   assert.equal(await other.locator('.bancada-ticket').count(),0);
+  await testSuggestedSchedule(context,url);
  }finally{await context.close();}
- console.log('PASS: SMS livre, duas aceitações simultâneas numa encomenda, anulação em ambos os postos, recusa após reabrir e preservação da preparação.');
+ console.log('PASS: SMS com horário sugerido, hora editada ou a combinar; aceitação simultânea, anulação nos dois postos e preservação da preparação.');
 };

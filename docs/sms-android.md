@@ -48,6 +48,8 @@ Usar o modo de expressão **fx** nos campos com expressões. O bloco **Fork** en
 
 ## Ensaio antes de usar na loja
 
+No cartão, «Para amanhã às 18h, queria 4 robalos» sugere as 18h do dia seguinte à receção em Portugal continental. Tocar em **Aceitar** confirma o horário visível. Para o corrigir, tocar primeiro no horário. Se o texto deixar dúvidas, aparece **Hora a combinar**. O posto recebe a mensagem original.
+
 O teste automático cobre o Worker com um destino simulado. A configuração do Automate e a receção pela operadora precisam de um ensaio no Android da loja.
 
 1. Fazer chegar um SMS fictício de um número autorizado e verificar o restaurante e o texto nos dois postos.
