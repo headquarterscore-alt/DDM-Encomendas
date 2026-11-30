@@ -80,6 +80,7 @@ const cls=["wait","work","ready"];
 const categoryIcons=["boat","fish","waves","pot","snow"];
 const dayNow=()=>lisbonDay();
 let page="encomendas",station="bancada",day=dayNow(),orders=[],loaded=false,synced=false,loading=false,serial=0;
+let lastClockDay=day,followToday=true;
 let syncError=false;let filter="all",listState="all",focusMode=false,detailId=null,busy=false,dialogMode="",draft=null;
 let savingId=null,saveMessage="";
 try{station=localStorage.getItem("ddm-posto")==="barcas"?"barcas":"bancada";focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
@@ -361,14 +362,21 @@ function stationCards(){return `<div class="stations" aria-label="Selecionar pos
 <div class="station-art" aria-hidden="true"></div><div class="station-copy"><span class="station-num"><span class="tiny-rule"></span>POSTO 0${i+1}</span><strong>${title}</strong><span class="station-desc">${k==="barcas"?"Preparação das barcas":"Peixe, marisco e congelados"}</span></div><span class="station-state">${station===k?icon("check",13):""}</span></button>`).join("")}</div>`;}
 function statusPill(n){return `<span class="status-pill ${cls[n===2?2:0]}"><b></b>${n===2?"Pronta":"Por preparar"}</span>`;}
 const modeIcon=o=>o.delivery==="Entrega"?"truck":"shop";
-function datePicker(){const text=day===dayNow()?"Hoje":day===shiftDay(dayNow(),1)?"Amanhã":dateText(day,{day:"2-digit",month:"short"});return `<label class="date-pick" title="Escolher dia">${icon("calendar",16)}${esc(text)}${icon("chev",13)}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${esc(day)}"></label>`;}
+function dayControls(queue){
+ const today=dayNow(),tomorrow=shiftDay(today,1);
+ const relative=day===today?"Hoje":day===tomorrow?"Amanhã":"";
+ const text=relative?(queue?"":relative):dateText(day,{day:"2-digit",month:"short",timeZone:"Europe/Lisbon"});
+ const picker=`<label class="date-pick" title="Escolher dia">${icon("calendar",18)}${text?esc(text)+icon("chev",13):""}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${esc(day)}"></label>`;
+ if(!queue)return picker;
+ return `<div class="queue-days" role="group" aria-label="Escolher dia da fila"><button type="button" class="btn" data-queue-day="today" aria-pressed="${day===today}">Hoje</button><button type="button" class="btn" data-queue-day="tomorrow" aria-pressed="${day===tomorrow}">Amanhã</button>${picker}</div>`;
+}
 function toolbar(total){
  const queue=page==="encomendas";
  const filters=["Todas",...preparationStates.map(n=>states[n])].map((label,index)=>{
   const value=index===0?"all":statusKeys[preparationStates[index-1]];
   return `<button class="btn" data-filter="${value}" aria-pressed="${filter===value}">${label}</button>`;
  }).join("");
- return `<div class="queuehead"><div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div><div class="tools">${datePicker()}</div></div>${queue?`<div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>`:""}`;
+ return `<div class="queuehead${queue?" queue-by-day":""}"><div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div><div class="tools">${dayControls(queue)}</div></div>${queue?`<div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>`:""}`;
 }
 const handoffLabel=o=>o.sms||o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
 function avoidNote(o){
@@ -534,6 +542,7 @@ function listContent(){
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
  if(!teamSession)return;
+ const focusedDay=document.activeElement?.dataset.queueDay;
  $("#pendingOrders").hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
  document.querySelectorAll("[data-nav]").forEach(a=>{a.classList.toggle("active",a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
@@ -541,9 +550,24 @@ function render(){
  const total=page==="encomendas"?pending.length+orders.filter(o=>!o.cancelled&&!o.handed&&o.tasks[station]!==undefined).length:orders.length;
  main.innerHTML=header()+(page==="cliente"?clientContent():(page==="encomendas"&&!focusMode?stationCards():"")+toolbar(total)+`<div id="results">${page==="encomendas"?boardContent(pending):listContent()}</div>`)+`<footer><span>Delicias do Mar <b>·</b> Loulé</span><span>${icon("waves",19)} Central de encomendas</span></footer>`;
  updateClock();renderSync();
+ if(focusedDay)main.querySelector(`[data-queue-day="${focusedDay}"]`)?.focus({preventScroll:true});
 }
 function rerenderResults(){const el=$("#results");if(el)el.innerHTML=page==="encomendas"?boardContent():listContent();renderSync();}
-function setDay(d){if(!d||d===day)return;day=d;lastAcceptedSms=null;orders=[];loaded=false;synced=false;render();sync();}
+function setDay(d,live=false){
+ if(!d)return;
+ followToday=live;
+ if(d===day)return;
+ day=d;lastAcceptedSms=null;orders=[];loaded=false;synced=false;render();sync();
+}
+function refreshQueueDay(){
+ if(!teamSession||page!=="encomendas"||dialog.open||busy||document.hidden)return;
+ const today=dayNow();
+ if(lastClockDay===today)return;
+ const advance=followToday&&day===lastClockDay;
+ lastClockDay=today;
+ if(advance)setDay(today,true);
+ else render();
+}
 function updateOrder(o){if(o.day!==day)return;const i=orders.findIndex(x=>x.id===o.id);if(i<0)orders.push(o);else if(orders[i].version<=o.version)orders[i]=o;}
 async function mutate(o,action,extra={}){
  if(busy||!o||(o.handed&&action!=="undo")||(o.cancelled&&action!=="reopen"))return;
@@ -1151,7 +1175,7 @@ document.addEventListener("click",async e=>{
  if(b.dataset.smsAction){await decideSms(b);return;}
  if(smsPreview&&b.dataset.act==="simulate-sms"){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
-  if(day!==dayNow())setDay(dayNow());else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
+  if(day!==dayNow())setDay(dayNow(),true);else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
   return;
  }
  if(smsPreview&&b.dataset.decision){
@@ -1161,6 +1185,10 @@ document.addEventListener("click",async e=>{
   return;
  }
  if(b.dataset.station){selectStation(b.dataset.station);return;}
+ if(b.dataset.queueDay){
+  const today=dayNow(),live=b.dataset.queueDay==="today";
+  setDay(live?today:shiftDay(today,1),live);return;
+ }
  if(b.dataset.filter){filter=b.dataset.filter;render();document.querySelector(`[data-filter="${filter}"]`).focus();return;}
  if(b.dataset.list){listState=b.dataset.list;rerenderResults();return;}
  if(b.hasAttribute("data-quick-undo")){
@@ -1216,7 +1244,7 @@ document.addEventListener("click",async e=>{
  }
  if(b.closest("#quizForm")&&b.type==="button"){quizClick(b);return;}
  const act=b.dataset.act;
- if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open();
+ if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open(day);
  if(act==="counter-history")counter.directory();
  if(act==="sms-receipts"&&page==="historico"&&teamSession){
   history.replaceState(null,"","#historico/sms");openSmsHistory();
@@ -1238,7 +1266,7 @@ dialog.addEventListener("close",()=>{if(!dialog.open){
 // O modo posto mantém-se mesmo quando o navegador sai do ecrã inteiro.
 window.addEventListener("hashchange",route);window.addEventListener("online",sync);
 window.addEventListener("offline",()=>{++serial;synced=false;networkProblem=true;renderSync();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshQueueDay();sync();}});
 document.querySelector("#retrySync").onclick=sync;
 const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
  async onSaved(result){
@@ -1254,4 +1282,4 @@ const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,t
 smsPreview?.onChange(()=>{if(page==="encomendas")render();void sync();});
 const auth=teamAuth(base,publicKey,showSession);
 setInterval(()=>{if(!document.hidden&&!busy)sync();},3500);
-setInterval(()=>{updateClock();refreshDeadlines();},1000);
+setInterval(()=>{updateClock();refreshDeadlines();refreshQueueDay();},1000);

@@ -1,7 +1,6 @@
 const assert=require('node:assert/strict');
 const teamUser={id:'a0000000-0000-4000-a000-000000000001',email:'equipa@example.invalid',aud:'authenticated',role:'authenticated'};
-function fixtureSession(){
- const expires_at=Math.floor(Date.now()/1000)+3600;
+function fixtureSession(expires_at=Math.floor(Date.now()/1000)+3600){
  const claims=Buffer.from(JSON.stringify({sub:teamUser.id,role:'authenticated',exp:expires_at})).toString('base64url');
  return {access_token:'eyJhbGciOiJIUzI1NiJ9.'+claims+'.abc',refresh_token:'mock-only',user:teamUser,expires_at,expires_in:3600,token_type:'bearer'};
 }
@@ -61,4 +60,4 @@ async function testLogin(browser,url,base){
   assert.equal(await page.locator('.order-table:visible').count(),0);
  }finally{await page.close();}
 }
-module.exports={prepareSession,testLogin};
+module.exports={fixtureSession,prepareSession,testLogin};

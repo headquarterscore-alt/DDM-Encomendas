@@ -51,7 +51,7 @@ hash.update(page);
 // A separate review build uses a local store so trial orders never reach the shop.
 let branch=process.env.WORKERS_CI_BRANCH||process.env.CF_PAGES_BRANCH;
 if(!branch){try{branch=execFileSync('git',['branch','--show-current'],{cwd:project,encoding:'utf8'}).trim();}catch{}}
-const hasReview=['feat/folha-balcao','feat/telemovel','feat/pedido-misto','feat/pedidos-offline','feat/caixote','feat/entrada-sms','feat/preparacao-artigos','feat/repetir-artigo','feat/mais-pedidos','feat/horario-sms','feat/posto-sms','feat/sms-por-posto','feat/repetir-encomenda','feat/rececao-sms','feat/ultima-folha'].includes(branch)||process.argv.includes('--preview-folha');
+const hasReview=['feat/folha-balcao','feat/telemovel','feat/pedido-misto','feat/pedidos-offline','feat/caixote','feat/entrada-sms','feat/preparacao-artigos','feat/repetir-artigo','feat/mais-pedidos','feat/horario-sms','feat/posto-sms','feat/sms-por-posto','feat/repetir-encomenda','feat/rececao-sms','feat/ultima-folha','feat/filas-amanha'].includes(branch)||process.argv.includes('--preview-folha');
 if(hasReview){
  const reviewImports='import {fetch} from "../preview/folha-store.js";\nimport {simulatedOrders} from "../preview/folha-session.js";\n';
  const demo=await build({stdin:{contents:reviewImports+read('app.js'),resolveDir:src,sourcefile:'app.js'},

@@ -5,7 +5,7 @@ import {shiftDay} from "../src/datas.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const orderDemo=["folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
+export const orderDemo=["dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
 export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":orderDemo?`ddm-preview-${orderDemo}-v1`:"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
@@ -50,6 +50,22 @@ export function acceptSample(id,day,sample){
   notes:sample.lines.length===1?sample.text:"",shellfish_preferred:sample.preferred||[],shellfish_avoid:sample.avoid||[],...parts});
  localStorage.setItem(storageKey,JSON.stringify(rows));
  return parts.station_tasks.map(task=>task.station);
+}
+export function openDaysDemo(today){
+ const pairs=[
+  [{name:"Casa da Ria",kind:"restaurante",time:"15:00",lines:[{item:{product:"Gamba da costa",category:"marisco_fresco",quantity:2,unit:"kg"}}]},
+   {name:"João Costa",kind:"particular",time:"17:30",lines:[{item:{...boat.item,product:"Barca grande",barca_size:"grande",people:11,budget:220}}]}],
+  [{name:demoContact.name,kind:"restaurante",time:"11:30",lines:[fish]},
+   {name:"Maria Santos",kind:"particular",time:"12:00",lines:[boat]}]
+ ];
+ for(const day of [today,shiftDay(today,1)]){
+  // The same calendar date keeps its orders when tomorrow becomes today.
+  const pair=pairs[(Date.parse(day)/86400000)%2];
+  pair.forEach((sample,index)=>{
+   const id=day.replaceAll("-","")+"-0000-4000-8000-00000000000"+(index+1);
+   acceptSample(id,day,{source:"equipa",text:"",...sample});
+  });
+ }
 }
 export function openPreparationDemo(day){
  const id=day.replaceAll("-","")+"-0000-4000-8000-000000000001";

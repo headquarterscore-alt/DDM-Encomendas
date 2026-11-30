@@ -2,6 +2,12 @@
 .account-group, .account-actions { display: contents; }
 #accountToggle { display: none; }
 
+.queuehead.queue-by-day { flex-wrap: wrap; }
+.queue-days { display: flex; align-items: center; gap: 6px; }
+.queue-days .btn, .queue-days .date-pick { min-width: 56px; min-height: 56px; }
+.queue-days [aria-pressed="true"] { color: white; background: var(--navy); border-color: var(--navy); }
+.queue-days .date-pick:focus-within { outline: 2px solid var(--navy); outline-offset: 2px; }
+
 @media (max-width: 690px) {
   body {
     --phone-gutter: 12px;
