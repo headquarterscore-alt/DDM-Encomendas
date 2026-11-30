@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/sms-worker.mjs && node tests/postos.cjs",
+    "test": "node --test tests/sms-worker.mjs tests/hora-sms.mjs && node tests/postos.cjs",
     "test:live": "node tests/postos.cjs --live"
   },
   "devDependencies": {

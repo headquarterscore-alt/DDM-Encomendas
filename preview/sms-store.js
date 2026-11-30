@@ -1,8 +1,10 @@
 // The review bundle uses a single local write for the decision and its order.
 import {smsPreparationPending} from "../src/sms.js";
 
-export const smsDemo=new URLSearchParams(location.search).get("sms")==="teste";
-export const smsKey="ddm-preview-sms-v1";
+const query=new URLSearchParams(location.search);
+export const scheduleDemo=query.get("horario")==="teste";
+export const smsDemo=scheduleDemo||query.get("sms")==="teste";
+export const smsKey=scheduleDemo?"ddm-preview-horario-v1":"ddm-preview-sms-v1";
 
 export function readSmsState(){
  const state=JSON.parse(localStorage.getItem(smsKey)||'{"messages":[],"orders":[]}');
@@ -14,8 +16,10 @@ export function saveSmsState(state){
 }
 export function addPreviewSms(){
  const state=readSmsState(),id=crypto.randomUUID();
- state.messages.unshift({id,message_id:"simulado-"+id,sender_phone:"+447700900123",restaurant_name:"Mar Azul",
-  body:"Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados.",
+ const sample=scheduleDemo&&state.messages.length%2===1
+  ?{sender_phone:"+447700900124",restaurant_name:"Casa da Ria",body:"Boa tarde, queria 2 kg de gamba da costa. Depois combinamos a hora de levantamento."}
+  :{sender_phone:"+447700900123",restaurant_name:"Mar Azul",body:"Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados."};
+ state.messages.unshift({id,message_id:"simulado-"+id,...sample,
   received_at:new Date().toISOString(),status:"novo",order_id:null,accepted_station:null,decision_round:0});
  saveSmsState(state);
 }

@@ -2,7 +2,8 @@ import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
 import {showProductReport} from './consulta-pedidos.js';
 import {preparationText,readFishNotes} from './preparacao.js';
-import {readPendingSms,smsCard,smsPreparationPending} from './sms.js';
+import {readPendingSms,smsCard,smsPreparationPending,smsScheduleLabel} from './sms.js';
+import {lisbonDay,shiftDay} from './datas.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
 import {decodeNameDrawing,encodeNameDrawing,openPad} from './handwriting.js';
@@ -22,10 +23,6 @@ const catalog = [
   {id:"polvo",cat:4,name:"Polvo congelado",unit:"kg"},{id:"tigre",cat:4,name:"Camarão tigre congelado",unit:"kg"},{id:"lulas",cat:4,name:"Lulas congeladas",unit:"kg"}
 ];
 const cuts=["Inteiro","Amanhado","Em filetes","Em postas","Em tranches"];
-function lisbonDay(date=new Date()){
- return new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
-}
-function shiftDay(day,delta){ const d=new Date(day+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);}
 // Um rascunho antigo pode referir pelo identificador personalizado um artigo entretanto incluído no catálogo.
 const product=id=>catalog.find(p=>p.id===id)||(id?.startsWith("custom-")?catalog.find(p=>id==="custom-"+catKeys[p.cat]+"-"+p.name):undefined);
 const group=i=>product(i.product).cat===0?"barcas":"bancada";
@@ -466,7 +463,14 @@ async function decideSms(button){
  if(savingSms.has(id)||!synced||inboxError)return;
  const destination=card.querySelector("[data-sms-station]").value;
  const dayInput=card.querySelector("[data-sms-day]"),timeInput=card.querySelector("[data-sms-time]");
- if(action==="aceitar"&&(!dayInput.reportValidity()||!timeInput.reportValidity()))return;
+ if(action==="aceitar"){
+  dayInput.min=dayNow();
+  if(!dayInput.checkValidity()||!timeInput.checkValidity()){
+   card.querySelector(".sms-schedule").open=true;
+   (dayInput.checkValidity()?timeInput:dayInput).reportValidity();
+   return;
+  }
+ }
  const epoch=sessionEpoch,originDay=day,originStation=station;
  savingSms.add(id);renderSync();
  try{
@@ -506,7 +510,7 @@ function boardContent(pending=pendingCards()){
   </section>`;
  });
  const accepted=lastAcceptedSms?.order;
- const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${dateText(accepted.day,{day:"numeric",month:"short"})}</small></div>${smsUndoButton(accepted)}</div>`:"";
+ const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${esc(smsScheduleLabel(accepted.day,accepted.time,dayNow()))}</small></div>${smsUndoButton(accepted)}</div>`:"";
  return `${inboxError&&day===dayNow()?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
 }
 function listContent(){
@@ -1036,10 +1040,15 @@ document.addEventListener("change",e=>{
  if(t.id==="cancelReason"){const other=$("#otherReason");other.hidden=t.value!=="Outro";other.querySelector("input").required=!other.hidden;return;}
  const sms=t.closest("[data-sms-id]");
  if(sms){
-  const choice={station:sms.querySelector("select").value,day:sms.querySelector("[data-sms-day]").value,time:sms.querySelector("[data-sms-time]").value,open:sms.querySelector("details").open};
-  smsChoices.set(sms.dataset.smsId,choice);
-  const date=!choice.day||choice.day===dayNow()?"Hoje":choice.day.split("-").reverse().join("/");
-  sms.querySelector("summary").textContent=date+" · "+(choice.time||"Hora a combinar");
+  const id=sms.dataset.smsId;
+  const choice={...smsChoices.get(id),station:sms.querySelector("[data-sms-station]").value,open:sms.querySelector("details").open};
+  if(t.matches("[data-sms-day],[data-sms-time]")){
+   choice.day=sms.querySelector("[data-sms-day]").value;
+   choice.time=sms.querySelector("[data-sms-time]").value;
+   sms.querySelector("summary span").textContent=smsScheduleLabel(choice.day,choice.time,dayNow());
+   sms.querySelector("summary small")?.remove();
+  }
+  smsChoices.set(id,choice);
   return;
  }
  if(t.id==="orderDay"){setDay(t.value);return;}
