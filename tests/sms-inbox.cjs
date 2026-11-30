@@ -51,6 +51,74 @@ async function testSuggestedSchedule(context,url){
  assert.match(await ticket.locator('.sms-text').innerText(),/Depois combinamos a hora/);
 }
 
+async function testSuggestedStation(context,url){
+ const boats=await context.newPage(),fish=await context.newPage();
+ const link=url+'/experimentar.html?posto=teste#encomendas/';
+ await boats.goto(link+'barcas');
+ await sms(boats).waitFor();
+ await fish.goto(link+'bancada');
+ const target=page=>sms(page).locator('[data-sms-station]');
+ const action=(ticket,name)=>ticket.getByRole('button',{name,exact:true});
+ const original=await sms(fish).locator('.sms-text').innerText();
+ assert.match(original,/4 robalos.*barca média/);
+ for(const page of [boats,fish]){
+  assert.equal(await target(page).inputValue(),'ambos');
+  assert.ok(await sms(page).getByText('Posto sugerido',{exact:true}).isVisible());
+ }
+
+ await act(boats,'aceitar');
+ const boatTicket=boats.locator('.barcas-ticket'),fishTicket=fish.locator('.bancada-ticket');
+ for(const ticket of [boatTicket,fishTicket]){
+  await ticket.waitFor();
+  assert.equal(await ticket.locator('.sms-text').innerText(),original);
+ }
+ assert.equal(await boatTicket.getAttribute('data-order'),await fishTicket.getAttribute('data-order'));
+ await action(boatTicket,'Pronta').click();
+ await boatTicket.getByText('A aguardar Peixe-Marisco',{exact:true}).waitFor();
+ assert.ok(await action(fishTicket,'Pronta').isEnabled());
+ for(const ticket of [boatTicket,fishTicket])assert.equal(await action(ticket,'Confirmar entrega').count(),0);
+ await action(fishTicket,'Pronta').click();
+ for(const ticket of [boatTicket,fishTicket])await action(ticket,'Confirmar entrega').waitFor();
+
+ await simulate(fish);
+ await sms(fish).getByText(/barca média com gamba e mexilhão/).waitFor();
+ assert.equal(await target(fish).inputValue(),'barcas');
+ await act(fish,'aceitar');
+ const shellfish=boatTicket.filter({hasText:'barca média com gamba e mexilhão'});
+ await shellfish.waitFor();
+ assert.equal(await fishTicket.filter({hasText:'barca média com gamba e mexilhão'}).count(),0);
+
+ await simulate(boats);
+ await sms(boats).getByText(/4 robalos para hoje/).waitFor();
+ assert.equal(await target(boats).inputValue(),'bancada');
+ await target(boats).selectOption('barcas');
+ const today=await boats.locator('#orderDay').inputValue();
+ await setSchedule(boats,today,'17:45');
+ await boats.getByRole('button',{name:'Todas',exact:true}).click();
+ assert.equal(await target(boats).inputValue(),'barcas');
+ assert.ok(await sms(boats).getByText('Preparar em',{exact:true}).isVisible());
+ await act(boats,'aceitar');
+ const rerouted=boatTicket.filter({hasText:'4 robalos para hoje'});
+ await rerouted.waitFor();
+ assert.match(await rerouted.innerText(),/17:45/);
+ await rerouted.getByRole('button',{name:/Anular/}).click();
+ await sms(boats).waitFor();
+ assert.equal(await target(boats).inputValue(),'barcas');
+ assert.equal(await sms(boats).locator('[data-sms-time]').inputValue(),'17:45');
+ await act(boats,'recusar');
+ await sms(boats).waitFor({state:'detached'});
+
+ await simulate(boats);
+ for(const page of [boats,fish])await sms(page).getByText(/o habitual/).waitFor();
+ assert.equal(await target(boats).inputValue(),'barcas');
+ assert.equal(await target(fish).inputValue(),'bancada');
+ assert.ok(await sms(fish).getByText('Preparar em',{exact:true}).isVisible());
+ await setSchedule(boats,today,'17:00');
+ await boats.locator('[data-station="bancada"]').click();
+ assert.equal(await target(boats).inputValue(),'bancada','editar a hora preserva o destino por defeito do posto');
+ assert.equal(await sms(boats).locator('[data-sms-time]').inputValue(),'17:00');
+}
+
 module.exports=async function testSmsInbox(browser,url){
  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
  try{
@@ -65,10 +133,8 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(await sms(boats).getAttribute('data-sms-id'),id);
   assert.ok((await sms(fish).innerText()).includes(message));
   assert.equal(await sms(fish).locator('[data-sms-station]').inputValue(),'bancada');
-  assert.equal(await sms(boats).locator('[data-sms-station]').inputValue(),'barcas');
+  assert.equal(await sms(boats).locator('[data-sms-station]').inputValue(),'bancada');
   assert.equal(await fish.locator('[data-incoming-id]').count(),0);
-  const target=sms(boats).locator('[data-sms-station]');
-  await target.selectOption('bancada');
   const today=await fish.locator('#orderDay').inputValue();
   for(const page of [fish,boats]){
    await setSchedule(page,today,'');
@@ -256,6 +322,7 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(await sms(other).count(),0);
   assert.equal(await other.locator('.bancada-ticket').count(),0);
   await testSuggestedSchedule(context,url);
+  await testSuggestedStation(context,url);
  }finally{await context.close();}
- console.log('PASS: SMS com horário sugerido, hora editada ou a combinar; aceitação simultânea, anulação nos dois postos e preservação da preparação.');
+ console.log('PASS: SMS com horário e posto sugeridos, escolha manual, preparação independente nos dois postos e anulação.');
 };

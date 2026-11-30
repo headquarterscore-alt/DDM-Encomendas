@@ -1041,8 +1041,11 @@ document.addEventListener("change",e=>{
  const sms=t.closest("[data-sms-id]");
  if(sms){
   const id=sms.dataset.smsId;
-  const choice={...smsChoices.get(id),station:sms.querySelector("[data-sms-station]").value,open:sms.querySelector("details").open};
-  if(t.matches("[data-sms-day],[data-sms-time]")){
+  const choice={...smsChoices.get(id),open:sms.querySelector("details").open};
+  if(t.matches("[data-sms-station]")){
+   choice.station=t.value;
+   sms.querySelector("[data-sms-station-label]").textContent="Preparar em";
+  }else if(t.matches("[data-sms-day],[data-sms-time]")){
    choice.day=sms.querySelector("[data-sms-day]").value;
    choice.time=sms.querySelector("[data-sms-time]").value;
    sms.querySelector("summary span").textContent=smsScheduleLabel(choice.day,choice.time,dayNow());

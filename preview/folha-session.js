@@ -1,9 +1,9 @@
 import {acceptSample,catalogDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
 import {putPending} from '../src/outbox.js';
-import {scheduleDemo,smsDemo,smsKey,addPreviewSms} from './sms-store.js';
+import {smsUserId,smsDemo,smsKey,addPreviewSms} from './sms-store.js';
 
 const key=offlineTrashDemo?"ddm-preview-caixote-incoming-v1":catalogDemo?`ddm-preview-${catalogDemo}-incoming-v1`:"ddm-preview-incoming-v1";
-const userId=scheduleDemo?"local-preview-horario":smsDemo?"local-sms-preview":offlineTrashDemo?"local-preview-caixote-offline":catalogDemo?`local-preview-${catalogDemo}`:"local-counter-preview";
+const userId=smsDemo?smsUserId:offlineTrashDemo?"local-preview-caixote-offline":catalogDemo?`local-preview-${catalogDemo}`:"local-counter-preview";
 const clock=new Intl.DateTimeFormat("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const dayInLisbon=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Lisbon"}).format(new Date());
 const mixedDemo=new URLSearchParams(location.search).get("pedido")==="misto";

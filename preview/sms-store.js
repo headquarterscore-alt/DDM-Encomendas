@@ -2,9 +2,24 @@
 import {smsPreparationPending} from "../src/sms.js";
 
 const query=new URLSearchParams(location.search);
-export const scheduleDemo=query.get("horario")==="teste";
-export const smsDemo=scheduleDemo||query.get("sms")==="teste";
-export const smsKey=scheduleDemo?"ddm-preview-horario-v1":"ddm-preview-sms-v1";
+const scenario=["posto","horario","sms"].find(key=>query.get(key)==="teste");
+export const smsDemo=Boolean(scenario);
+export const smsKey=scenario==="posto"?"ddm-preview-posto-sms-v1":scenario==="horario"?"ddm-preview-horario-v1":"ddm-preview-sms-v1";
+export const smsUserId=scenario==="sms"||!scenario?"local-sms-preview":`local-preview-${scenario}`;
+
+const marAzul={sender_phone:"+447700900123",restaurant_name:"Mar Azul"};
+const casaDaRia={sender_phone:"+447700900124",restaurant_name:"Casa da Ria"};
+const defaultSample={...marAzul,body:"Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados."};
+const samples={
+ sms:[defaultSample],
+ horario:[defaultSample,{...casaDaRia,body:"Boa tarde, queria 2 kg de gamba da costa. Depois combinamos a hora de levantamento."}],
+ posto:[
+  {...marAzul,body:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada e uma barca média."},
+  {...casaDaRia,body:"Queria uma barca média com gamba e mexilhão."},
+  {...marAzul,body:"Queria 4 robalos para hoje às 18h."},
+  {...casaDaRia,body:"Queria o habitual, por favor."}
+ ]
+};
 
 export function readSmsState(){
  const state=JSON.parse(localStorage.getItem(smsKey)||'{"messages":[],"orders":[]}');
@@ -16,9 +31,8 @@ export function saveSmsState(state){
 }
 export function addPreviewSms(){
  const state=readSmsState(),id=crypto.randomUUID();
- const sample=scheduleDemo&&state.messages.length%2===1
-  ?{sender_phone:"+447700900124",restaurant_name:"Casa da Ria",body:"Boa tarde, queria 2 kg de gamba da costa. Depois combinamos a hora de levantamento."}
-  :{sender_phone:"+447700900123",restaurant_name:"Mar Azul",body:"Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados."};
+ const examples=samples[scenario||"sms"];
+ const sample=examples[state.messages.length%examples.length];
  state.messages.unshift({id,message_id:"simulado-"+id,...sample,
   received_at:new Date().toISOString(),status:"novo",order_id:null,accepted_station:null,decision_round:0});
  saveSmsState(state);
