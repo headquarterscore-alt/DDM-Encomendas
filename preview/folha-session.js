@@ -1,9 +1,9 @@
-import {acceptSample,catalogDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
+import {acceptSample,orderDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openCounterDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
 import {putPending} from '../src/outbox.js';
 import {smsUserId,smsDemo,openSmsDemo,addPreviewSms} from './sms-store.js';
 
-const key=offlineTrashDemo?"ddm-preview-caixote-incoming-v1":catalogDemo?`ddm-preview-${catalogDemo}-incoming-v1`:"ddm-preview-incoming-v1";
-const userId=smsDemo?smsUserId:offlineTrashDemo?"local-preview-caixote-offline":catalogDemo?`local-preview-${catalogDemo}`:"local-counter-preview";
+const key=offlineTrashDemo?"ddm-preview-caixote-incoming-v1":orderDemo?`ddm-preview-${orderDemo}-incoming-v1`:"ddm-preview-incoming-v1";
+const userId=smsDemo?smsUserId:offlineTrashDemo?"local-preview-caixote-offline":orderDemo?`local-preview-${orderDemo}`:"local-counter-preview";
 const clock=new Intl.DateTimeFormat("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const dayInLisbon=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Lisbon"}).format(new Date());
 const mixedDemo=new URLSearchParams(location.search).get("pedido")==="misto";
@@ -133,8 +133,9 @@ export function teamAuth(_base,_publicKey,onChange){
  if(smsDemo)Promise.resolve(editPreview(openSmsDemo)).then(start);
  else if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
  else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
- else if(catalogDemo==="top")Promise.resolve(editPreview(()=>openReportDemo(dayInLisbon()))).then(start);
- else if(catalogDemo)Promise.resolve(editPreview(()=>openPreparationDemo(dayInLisbon()))).then(start);
+ else if(orderDemo==="folha")Promise.resolve(editPreview(()=>openCounterDemo(dayInLisbon()))).then(start);
+ else if(orderDemo==="top")Promise.resolve(editPreview(()=>openReportDemo(dayInLisbon()))).then(start);
+ else if(orderDemo)Promise.resolve(editPreview(()=>openPreparationDemo(dayInLisbon()))).then(start);
  else if(mixedDemo)Promise.resolve(editPreview(openMixedDemo)).then(start);
  else queueMicrotask(start);
  return {reject(){}};

@@ -45,7 +45,7 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
  function replay(){
   context.clearRect(0,0,canvas.width,canvas.height);
   if(background)context.drawImage(background,0,0,canvas.width,backgroundHeight);
-  inkBottom=backgroundHeight;
+  inkBottom=0;
   for(const stroke of strokes){
    dot(stroke[0]);
    for(let i=1;i<stroke.length;i++)line(stroke[i-1],stroke[i]);
@@ -53,11 +53,11 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   }
  }
  function picture(){
-  if(!background&&!strokes.length)return "";
+  if(!strokes.length)return background?drawing:"";
   if(!extend)return canvas.toDataURL("image/png");
   // Keep empty writing space in the editor, and only the written lines on tickets.
   const paper=document.createElement("canvas");
-  paper.width=canvas.width;paper.height=Math.min(canvas.height,Math.ceil(inkBottom)+1);
+  paper.width=canvas.width;paper.height=Math.min(canvas.height,Math.max(backgroundHeight,Math.ceil(inkBottom)+1));
   paper.getContext("2d").drawImage(canvas,0,0);
   return paper.toDataURL("image/png");
  }
@@ -72,6 +72,7 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
  if(drawing) {
   const saved = new Image();
   saved.onload = () => {
+   if(!host.isConnected)return;
    background=saved;
    backgroundHeight=Math.min(maxHeight,Math.round(saved.naturalHeight*canvas.width/saved.naturalWidth));
    canvas.height=Math.min(maxHeight,Math.max(initialHeight,backgroundHeight+(extend?80:0)));
@@ -122,6 +123,7 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   if(event.pointerId !== activePointer) return;
   activePointer = null;
   activeStroke=null;
+  if(!host.isConnected)return;
   clear.disabled=false;
   const png=undo?picture():canvas.toDataURL("image/png");
   if(extend&&png.length>450000){
