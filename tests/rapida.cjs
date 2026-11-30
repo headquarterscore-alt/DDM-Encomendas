@@ -7,6 +7,7 @@ module.exports=async function testQuick(browser,url,base){
  const rows=[],submitted=[];
  await context.route(base+'/**',async route=>{
   const path=new URL(route.request().url());
+  if(path.pathname.endsWith('/sms_inbox'))return route.fulfill({json:[]});
   if(path.pathname.endsWith('/rpc/counter_contacts')){
    const list=rows.filter(o=>o.counter_contact_id).map(o=>({name:o.customer_name,contact_id:o.counter_contact_id,kind:o.customer_type}));
    return route.fulfill({json:[...new Map(list.map(c=>[c.contact_id,c])).values()]});

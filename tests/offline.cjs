@@ -32,7 +32,7 @@ module.exports = async function testOffline(browser,url,base) {
   const path=endpoint.pathname;
   if(path.endsWith('/auth/v1/logout'))return route.fulfill({status:204});
   if(path.endsWith('/auth/v1/token'))return route.fulfill({json:owner});
-  if(path.endsWith('/counter_contacts'))return route.fulfill({json:[]});
+  if(path.endsWith('/counter_contacts')||path.endsWith('/sms_inbox'))return route.fulfill({json:[]});
   if(request.method()==='POST'){
    assert.ok(path.endsWith('/rpc/create_order')||path.endsWith('/rpc/create_counter_sheet'),path);
    assert.equal(request.headers().authorization,'Bearer '+owner.access_token);

@@ -29,10 +29,16 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   viewport: {width:320,height:568}, isMobile:true, hasTouch:true, serviceWorkers:'block'
  });
  try {
+  let inboxReads=0;
   await context.route(base+'/**', route => {
    assert.equal(route.request().method(), 'GET');
    const endpoint = new URL(route.request().url()).pathname;
-   return route.fulfill({json: endpoint.endsWith('/counter_contacts') ? [] : [fixture]});
+   // The phone still opens the preparation queue before migration 007 is enabled.
+   if(endpoint.endsWith('/sms_inbox')){
+    inboxReads++;
+    return route.fulfill({status:404,json:{code:'PGRST205',message:'Tabela indisponível.'}});
+   }
+   return route.fulfill({json: endpoint.endsWith('/orders') ? [fixture] : []});
   });
   const p = await context.newPage();
   const button = name => p.getByRole('button',{name,exact:true});
@@ -47,6 +53,9 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   await prepareSession(context);
   await p.reload();
   await p.getByText('Ligado',{exact:true}).waitFor();
+  assert.ok(inboxReads>0);
+  assert.equal(await p.getByText(/Não foi possível atualizar os SMS/).count(),0);
+  await p.locator('[data-order="'+fixture.id+'"]').waitFor();
   for (const size of [{width:390,height:844},{width:320,height:568}]) {
    await p.setViewportSize(size);
    await checkLayout(p,'Encomendas '+size.width);

@@ -1,8 +1,9 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
+import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms} from "./sms-store.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const storageKey=offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":"ddm-preview-folhas-v1";
+export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
 export const isCut=()=>testingConnection&&localStorage.getItem(connectionKey)==="1";
@@ -50,11 +51,19 @@ export async function fetch(url,options={}){
 }
 function respond(url,options){
  const endpoint=new URL(url),path=endpoint.pathname.split("/").pop(),params=endpoint.searchParams;
- const rows=JSON.parse(localStorage.getItem(storageKey)||"[]");
+ const smsState=smsDemo?readSmsState():null;
+ const rows=smsState?smsState.orders:JSON.parse(localStorage.getItem(storageKey)||"[]");
  const body=JSON.parse(options.body||"{}");
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
- const save=()=>localStorage.setItem(storageKey,JSON.stringify(rows));
+ const save=()=>smsState?saveSmsState(smsState):localStorage.setItem(storageKey,JSON.stringify(rows));
  const eq=key=>params.get(key)?.replace(/^eq\./,"");
+ if(path==="sms_inbox"){
+  const pending=(smsState?.messages||[]).filter(row=>row.status==="novo"||row.status==="contactado")
+   .sort((a,b)=>a.received_at.localeCompare(b.received_at)||a.id.localeCompare(b.id));
+  const offset=Number(params.get("offset"));
+  return reply(pending.slice(offset,offset+Number(params.get("limit")||1000)));
+ }
+ if(path==="decide_shop_sms"&&smsState)return decideSms(smsState,body,reply);
  if(path==="counter_contacts"){
   const contacts=new Map(rows.filter(o=>o.counter_contact_id&&!o.trashed_at).map(o=>[o.counter_contact_id,{contact_id:o.counter_contact_id,kind:o.customer_type,name:o.customer_name}]));
   if(!contacts.has(demoContact.contact_id))contacts.set(demoContact.contact_id,demoContact);
