@@ -20,6 +20,8 @@ module.exports = async function testQueueDays(browser,url,base) {
  try {
   await prepareSession(context,fixtureSession(Date.parse('2024-04-04T12:00:00Z')/1000));
   const page=await context.newPage();
+  const pageErrors=[];
+  page.on('pageerror',error=>pageErrors.push(error.message));
   // Already Sunday in Lisbon and still Saturday in the device timezone, just before the change of month.
   await page.clock.setFixedTime(new Date('2024-03-31T00:30:00Z'));
   let today='2024-03-31',tomorrow='2024-04-01';
@@ -104,6 +106,7 @@ module.exports = async function testQueueDays(browser,url,base) {
   await page.clock.setFixedTime(new Date('2024-04-02T23:01:00Z'));
   today='2024-04-03';tomorrow='2024-04-04';
   await checkDay('barcas',today);
+  assert.deepEqual(pageErrors,[]);
  } finally {
   release?.();
   await context.close();
