@@ -42,6 +42,10 @@ dialog{max-width:min(630px,calc(100% - 24px));width:630px;padding:0;max-height:9
 .ticket-product p{margin-top:7px;color:var(--muted);font-size:16px}.boat-spec{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:9px;align-items:center}.boat-spec strong{font-size:22px}.boat-spec span{color:var(--muted)}
 .product-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}.product-quantity{font-size:25px;white-space:nowrap;color:#0b4e69}.product-quantity span{font-size:19px}
 .ticket-product .product-cut{color:var(--ink)}.product-note,.ticket-note{white-space:pre-line;overflow-wrap:anywhere}.ticket-note{padding:12px;background:#fff2df;border-radius:6px;margin-bottom:14px}
+.product-preparation{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:16px;font-weight:600}
+.prep-mark{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:6px;line-height:1.3}
+.prep-mark.fillet{color:#105568;background:#e2f2f3}
+.prep-mark.oven{color:#843e13;background:#fff0df}
 .boat-progress{list-style:none;padding:0;margin:8px 0 16px;display:grid;gap:8px;color:#61717b;font-size:15px}.boat-progress li{border-left:3px solid #cbd7de;padding:4px 9px}.boat-progress .complete{color:#226247;border-color:#45896a;background:#f1f8f4}
 .next-action{font-size:15px;font-weight:650;margin:14px 0 10px;color:#31556c}.cooking-actions{display:grid;gap:12px}.cooking-actions button:last-child{color:var(--navy);background:white;border:2px solid #7793a3}
 .ticket .ticket-action,.task .ticket-action,.focus .ticket-action{height:auto;min-height:60px;padding:12px 14px;font-size:17px;line-height:1.3;justify-content:center;text-align:center;touch-action:manipulation}

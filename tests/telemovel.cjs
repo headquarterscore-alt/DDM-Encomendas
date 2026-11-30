@@ -90,6 +90,14 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   const quantity = p.getByLabel('Número de peixes');
   await quantity.fill('4');
   assert.ok(await quantity.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),'Tamanho do campo numérico no telemóvel');
+  for(const label of ['Filetes','Para forno']){
+   const chip=button(label);
+   const rect=await chip.boundingBox();
+   assert.ok(rect && rect.height>=56 && rect.x>=0 && rect.x+rect.width<=p.viewportSize().width,label);
+   await chip.tap();
+   assert.equal(await chip.getAttribute('aria-pressed'),'true');
+  }
+  await checkLayout(p,'Atalhos de preparação do peixe');
   await button('Continuar').tap();
   await p.getByLabel('Nome do cliente ou restaurante').fill('Balcão');
   await checkLayout(p,'Catálogo');

@@ -1,5 +1,6 @@
 import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
+import {preparationText,readFishNotes} from './preparacao.js';
 import {readPendingSms,smsCard,smsPreparationPending} from './sms.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
@@ -36,11 +37,13 @@ const typeName=o=>o.type==="restaurante"?"Restaurante":"Particular";
 function lineDescription(i){
  const p=product(i.product);
  if(p.cat===0)return [i.people?partyLabel(i.people):"",i.use,fmtQty(i.budget)+" €"].filter(Boolean).join(" · ");
- if(i.measure==="pieces")return [fmtQty(i.qty)+" peças",fmtQty(i.weight)+" kg por peça",i.cut,i.note].filter(Boolean).join(" · ");
- return [fmtQty(i.qty)+" "+unit(i),i.cut,i.note].filter(Boolean).join(" · ");
+ const quantity=i.measure==="pieces"?fmtQty(i.qty)+(Number(i.qty)===1?" peça":" peças")+" · ≈ "+fmtQty(i.weight)+" kg por peça":fmtQty(i.qty)+" "+unit(i);
+ return [quantity,i.cut,preparationText(i)].filter(Boolean).join(" · ");
 }
 
 const paths={
+ oven:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M7 5.5h.5m3 0h.5m4.5 0H17"/><rect x="6" y="11" width="12" height="7" rx="1"/>',
+ fillet:'<path d="M3 17c2-5 7-10 15-12l3 1-1 4C15 15 10 18 4 19Z"/><path d="m10 10 2 4m2-7 2 4"/>',
  wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1"/>',
  warning:'<path d="M12 3 2 21h20L12 3Zm0 7v4m0 3h.01"/>',
  undo:'<path d="M9 5 4 10l5 5m-5-5h10a5 5 0 0 1 0 10h-3"/>',
@@ -155,7 +158,7 @@ function convertRow(o){
  const items=o.sms_inbox_id?[]:o.order_items.sort((a,b)=>a.position-b.position).map((i,k)=>{
  let p=catalog.find(p=>p.name===i.product&&catKeys[p.cat]===i.category);
  if(!p){p={id:"custom-"+i.category+"-"+i.product,cat:catKeys.indexOf(i.category),name:i.product,unit:{"kg":"kg","un":"un.","dz":"dz."}[i.unit]||"un."};catalog.push(p);}
- return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
+ return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",...(i.category==="peixe_fresco"?readFishNotes(i):{}),people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
  return {id,taskVersions,smsUndoAvailable,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
 }
 async function readVisibleOrder(uuid){
@@ -183,7 +186,7 @@ function orderPayload(data){
    barca_size:boat?({bp:"pequena",bm:"media",bg:"grande"}[i.product]):null,
    meal_type:boat?(i.use==="Petisco"?"petisco":"refeicao"):null,
    people:boat?i.people:null,budget:boat?limitBoatBudget(p.id,i.budget):null,
-   notes:pieces?[fmtQty(i.qty)+" peças · cerca de "+fmtQty(i.weight)+" kg por peça",i.note].filter(Boolean).join("\n"):i.note
+   notes:[pieces?fmtQty(i.qty)+" peças · cerca de "+fmtQty(i.weight)+" kg por peça":"",preparationText(i)].filter(Boolean).join("\n")
   };
  });
  return {payload:{
@@ -388,13 +391,27 @@ function refreshDeadlines(){
   const a=el.querySelector("a");if(a&&!el.classList.contains("boat-contact"))a.textContent=late?"Ligar ao cliente":"Ligar";
  });
 }
+function counterProduct(item){
+ const pieces=item.measure==="pieces";
+ const unitLabel=pieces?(item.qty===1?"peça":"peças"):unit(item);
+ const cut=item.cut==="Em filetes"
+  ?`<span class="prep-mark fillet">${icon("fillet",18)}Em filetes</span>`
+  :esc(item.cut);
+ const oven=item.oven?`<span class="prep-mark oven">${icon("oven",18)}Para forno</span>`:"";
+ return `<div class="ticket-product">
+  <div class="product-heading"><h4>${esc(label(item))}</h4><strong class="product-quantity">${fmtQty(item.qty)} <span>${esc(unitLabel)}</span></strong></div>
+  ${pieces?`<p>≈ ${fmtQty(item.weight)} kg por peça</p>`:""}
+  ${cut||oven?`<div class="product-preparation">${cut}${oven}</div>`:""}
+  ${item.note?`<p class="product-note">${esc(item.note)}</p>`:""}
+ </div>`;
+}
 function orderCard(o,n){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
  return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
  ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
- <div class="ticket-products">${o.sms?`<p class="sms-text">${esc(o.note)}</p>`:o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:`<div class="ticket-product"><div class="product-heading"><h4>${esc(label(i))}</h4><strong class="product-quantity">${fmtQty(i.qty)} <span>${esc(unit(i))}</span></strong></div><p class="product-cut">Corte: <strong>${esc(i.cut||"Não indicado")}</strong></p>${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`).join("")}</div>
+ <div class="ticket-products">${o.sms?`<p class="sms-text">${esc(o.note)}</p>`:o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
  ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
  ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
  ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${o.smsUndoAvailable?smsUndoButton(o):""}</div>`:""}
@@ -866,6 +883,14 @@ function persistQuick(){
 const opts=(items,v)=>items.map(([id,t])=>`<option value="${esc(id)}" ${String(v)===String(id)?"selected":""}>${esc(t)}</option>`).join("");
 const qinput=(label,key,value,attrs="")=>`<label class="field"><span>${label}</span><input data-qf="${key}" value="${esc(value)}" ${attrs}></label>`;
 function qDefault(id){const p=product(id);return {product:id,name:p.name,measure:"weight",weight:1,qty:1,cut:p.cat===1?cuts[0]:"",people:p.cat===0?capacities[p.id]||3:1,use:"Refeição",budget:p.budget||0,note:""};}
+function setQuickCut(value){
+ qEntry.cut=value;
+ const select=panel.querySelector('[data-qf="i.cut"]');
+ select.value=value;
+ select.closest("details").querySelector("summary").textContent=value+" · Alterar corte ou notas";
+ panel.querySelector('[data-qprep="fillet"]').setAttribute("aria-pressed",value==="Em filetes");
+ persistQuick();
+}
 function startQuick(){
  if(!teamSession)return;
  if(!quick){
@@ -902,6 +927,9 @@ function qEditor(){
  ${(!shortcuts.includes(p.id)||qEntry.name!==p.name)?`<strong>${esc(qEntry.name||p.name)}</strong>`:""}
  ${p.cat===0?`<p class="boat-price">${icon("boat",16)} ${esc(p.size)} · Referência de ${p.budget} € em marisco por barca</p><div class="form-grid three">${qinput("N.º de barcas","i.qty",qEntry.qty,'type="number" min="1" max="9999" step="1" required')}${qinput("Pessoas por barca","i.people",qEntry.people,'type="number" min="1" max="300" step="1" required')}${qinput("Marisco por barca (€)","i.budget",qEntry.budget,`type="number" min="${boatBudgets[p.id][0]}" max="${boatBudgets[p.id][1]}" step="0.01" required`)}</div><label class="field"><span>Tipo de serviço</span><select data-qf="i.use">${opts(["Refeição","Petisco"].map(x=>[x,x]),qEntry.use)}</select></label>`:
  `${p.cat===1?`<div class="quiz-options" role="group" aria-label="Forma de encomendar"><button type="button" data-qmeasure="weight" aria-pressed="${qEntry.measure!=="pieces"}">Ao quilo</button><button type="button" data-qmeasure="pieces" aria-pressed="${qEntry.measure==="pieces"}">À peça</button></div>`:""}<div class="form-grid">${qinput(qEntry.measure==="pieces"?"Número de peixes":"Quantidade ("+p.unit+")","i.qty",qEntry.qty,`type="number" min="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" max="9999" step="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" required`)}${qEntry.measure==="pieces"?qinput("Peso aproximado por peixe (kg)","i.weight",qEntry.weight,'type="number" min="0.01" max="100" step="0.01" required'):""}</div>`}
+ ${p.cat===1?`<div class="quick-prep" role="group" aria-label="Preparação do artigo">
+ <button type="button" data-qprep="fillet" aria-pressed="${qEntry.cut==="Em filetes"}">${icon("fillet",21)} Filetes</button>
+ <button type="button" data-qprep="oven" aria-pressed="${qEntry.oven===true}">${icon("oven",21)} Para forno</button></div>`:""}
  <details class="quiz-section"><summary>${p.cat===1?esc(qEntry.cut)+" · Alterar corte ou notas":"Notas do artigo"}</summary>${cut}${instructions}</details>
  <div class="item-actions"><button type="submit" class="btn outline">${qEdit<0?"Adicionar à encomenda":"Guardar artigo"}</button>
  <button type="submit" class="btn primary" data-qfinish>Continuar</button>${qEdit>=0?'<button type="button" class="btn minor" data-qact="canceledit">Cancelar edição</button>':""}</div></div>`;
@@ -973,7 +1001,7 @@ document.addEventListener("change",e=>{
  }
  if(t.id==="orderDay"){setDay(t.value);return;}
  if(quick&&t.dataset.qf==="o.delivery"){quick.delivery=t.value;drawQuick();return;}
- if(quick&&t.dataset.qf==="i.cut")t.closest("details").querySelector("summary").textContent=t.value+" · Alterar corte ou notas";
+ if(quick&&t.dataset.qf==="i.cut")setQuickCut(t.value);
 
 });
 document.addEventListener("submit",e=>{
@@ -1054,6 +1082,12 @@ document.addEventListener("click",async e=>{
   drawQuick();return;
  }
  if(quick&&b.dataset.qmeasure){qEntry.measure=b.dataset.qmeasure;qEntry.qty=1;drawQuick();return;}
+ if(quick&&b.dataset.qprep==="fillet"){setQuickCut(qEntry.cut==="Em filetes"?cuts[0]:"Em filetes");return;}
+ if(quick&&b.dataset.qprep==="oven"){
+  qEntry.oven=!qEntry.oven;
+  b.setAttribute("aria-pressed",qEntry.oven);
+  persistQuick();return;
+ }
  if(quick&&b.dataset.qedit!==undefined){qEdit=+b.dataset.qedit;qEntry={...quick.items[qEdit]};drawQuick();dialog.scrollTop=0;return;}
  if(quick&&b.dataset.qremove!==undefined){
   const removed=Number(b.dataset.qremove);quick.items.splice(removed,1);

@@ -27,7 +27,7 @@ A ordem abaixo é uma proposta. Cada número corresponde a uma mudança que a lo
 
 ## Preparação técnica e melhorias em espera
 
-As migrações 005 e 006 já suportam a folha manuscrita e o caixote na base da loja. A 007 acrescenta a receção de SMS e aguarda aprovação própria para a base partilhada. O primeiro ensaio com a operadora requer o Android da loja e um número autorizado. [Configuração do Android e ensaio de receção](sms-android.md)
+As migrações 005 e 006 suportam a folha manuscrita e o caixote na base da loja. A 007 foi aplicada em 30 de novembro de 2026. O ensaio na base partilhada confirmou que repetir uma mensagem cria um único pedido e que a equipa o pode aceitar nos dois postos, anular e recusar. O primeiro SMS pela operadora requer configurar o serviço de receção e o Android da loja, e autorizar o número de um restaurante. [Configuração do Android e ensaio de receção](sms-android.md)
 
 O ensaio visual pode avançar em paralelo à preparação dos canais. O teste é abrir o **+** tanto no telemóvel como na TV do posto, escrever os robalos e a gamba e encontrar o pedido na fila. As preferências de marisco das Barcas ficam para quando a loja entregar a lista.
 

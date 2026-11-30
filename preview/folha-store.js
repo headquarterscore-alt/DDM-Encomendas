@@ -3,7 +3,8 @@ import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms,undoSms} from "./sms-
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":"ddm-preview-folhas-v1";
+export const prepDemo=query.get("preparacao")==="teste";
+export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":prepDemo?"ddm-preview-preparacao-v1":"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
 export const isCut=()=>testingConnection&&localStorage.getItem(connectionKey)==="1";
@@ -40,10 +41,17 @@ export function acceptSample(id,day,sample){
  if(previous)return previous.station_tasks.map(task=>task.station);
  const parts=preparation(sample.lines.map(line=>line.item));
  rows.unshift({id,ref:"TESTE-"+(rows.length+1),customer_type:sample.kind,customer_name:sample.name,
-  source:"cliente",priority:"normal",fulfilment:"recolha",status:"ativa",history_version:0,business_date:day,scheduled_time:sample.time,
+  source:sample.source||"cliente",priority:"normal",fulfilment:"recolha",status:"ativa",history_version:0,business_date:day,scheduled_time:sample.time,
   notes:sample.lines.length===1?sample.text:"",shellfish_preferred:sample.preferred||[],shellfish_avoid:sample.avoid||[],...parts});
  localStorage.setItem(storageKey,JSON.stringify(rows));
  return parts.station_tasks.map(task=>task.station);
+}
+export function openPreparationDemo(day){
+ const id=day.replaceAll("-","")+"-0000-4000-8000-000000000001";
+ acceptSample(id,day,{name:demoContact.name,kind:"restaurante",source:"equipa",time:"18:00",lines:[
+  {item:{...fish.item,cut:"em filetes",notes:fish.item.notes+"\nPara forno"}},
+  {item:{product:"Gamba da costa",category:"marisco_fresco",quantity:2,unit:"kg"}}
+ ]});
 }
 export async function fetch(url,options={}){
  if(isCut()||!navigator.onLine)throw new TypeError("Sem ligação.");
