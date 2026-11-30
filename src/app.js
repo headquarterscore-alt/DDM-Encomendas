@@ -731,12 +731,12 @@ document.addEventListener("click",async e=>{
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
  const b=e.target.closest("button");if(!b)return;
  if(smsPreview&&b.dataset.act==="simulate-sms"){
-  smsPreview.simulate();if(filter==="pronta")filter="all";
+  await smsPreview.simulate();if(filter==="pronta")filter="all";
   if(day!==dayNow())setDay(dayNow());else render();
   return;
  }
  if(smsPreview&&b.dataset.decision){
-  const result=smsPreview.decide(b.closest("[data-incoming-id]")?.dataset.incomingId,b.dataset.decision);
+  const result=await smsPreview.decide(b.closest("[data-incoming-id]")?.dataset.incomingId,b.dataset.decision,station);
   if(result?.message)notice(result.message);
   if(result?.station){selectStation(result.station);await sync();}else render();
   return;
@@ -800,7 +800,7 @@ const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,r
   updateOrder(o);filter="all";render();notice("Folha guardada.");void sync();
  }
 });
-smsPreview?.onChange(()=>{if(page==="encomendas")render();});
+smsPreview?.onChange(()=>{if(page==="encomendas")render();void sync();});
 const auth=teamAuth(base,publicKey,showSession);
 setInterval(()=>{if(!document.hidden&&!busy)sync();},3500);
 setInterval(()=>{updateClock();refreshDeadlines();},1000);

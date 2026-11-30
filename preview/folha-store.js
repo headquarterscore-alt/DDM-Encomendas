@@ -1,24 +1,38 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
-const storageKey="ddm-preview-folhas-v1";
+export const storageKey="ddm-preview-folhas-v1";
 const demoContact={contact_id:"2462c668-63fd-4077-b5d4-6d0beb42cf19",kind:"restaurante",name:"Mar Azul"};
+const fish={summary:"4 robalos de 1 kg cada",details:"Amanhados",item:{
+ product:"Robalo",category:"peixe_fresco",quantity:4,unit:"kg",cut:"amanhado",notes:"4 peças · cerca de 1 kg por peça"
+}};
+const boat={summary:"Barca média",details:"5 pessoas · 100 €",item:{
+ product:"Barca média",category:"barcas",quantity:1,unit:"un",people:5,budget:100,barca_size:"media",meal_type:"refeicao"
+}};
+// Keep the first two slots stable for pending messages saved by earlier previews.
 export const samples=[
- {name:demoContact.name,kind:"restaurante",station:"bancada",time:"18:00",summary:"4 robalos de 1 kg cada",details:"Amanhados",
-  text:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada, amanhados.",
-  item:{product:"Robalo",category:"peixe_fresco",quantity:4,unit:"kg",cut:"amanhado",notes:"4 peças · cerca de 1 kg por peça"}},
- {name:"Maria Santos",kind:"particular",station:"barcas",time:"12:00",summary:"Barca média",details:"5 pessoas · 100 €",
+ {name:demoContact.name,kind:"restaurante",time:"18:00",lines:[fish],
+  text:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada, amanhados."},
+ {name:"Maria Santos",kind:"particular",time:"12:00",lines:[boat],
   text:"Uma barca de 100 € para 5 pessoas, hoje ao meio-dia. Preferimos camarão e sapateira, sem mexilhão. É para um aniversário.",
-  preferred:["Camarão","Sapateira"],avoid:["Mexilhão"],note:"Refeição de aniversário",
-  item:{product:"Barca média",category:"barcas",quantity:1,unit:"un",people:5,budget:100,barca_size:"media",meal_type:"refeicao"}}
+  preferred:["Camarão","Sapateira"],avoid:["Mexilhão"],note:"Refeição de aniversário"},
+ {name:demoContact.name,kind:"restaurante",time:"18:00",lines:[fish,boat],
+  text:"Boa tarde! Para as 18h, queria 4 robalos de 1 kg cada, amanhados, e uma barca média de 100 € para 5 pessoas. Obrigado!"}
 ];
+export const mixedSample=samples.length-1;
+function preparation(items){
+ const stations=new Set(items.map(item=>item.category==="barcas"?"barcas":"bancada"));
+ return {order_items:items.map((item,position)=>({...item,position})),
+  station_tasks:[...stations].map(station=>({id:crypto.randomUUID(),station,status:"por_iniciar",version:0}))};
+}
 export function acceptSample(id,day,sample){
  const rows=JSON.parse(localStorage.getItem(storageKey)||"[]");
- if(rows.some(o=>o.id===id))return;
+ const previous=rows.find(o=>o.id===id);
+ if(previous)return previous.station_tasks.map(task=>task.station);
+ const parts=preparation(sample.lines.map(line=>line.item));
  rows.unshift({id,ref:"TESTE-"+(rows.length+1),customer_type:sample.kind,customer_name:sample.name,
   source:"cliente",priority:"normal",fulfilment:"recolha",status:"ativa",history_version:0,business_date:day,scheduled_time:sample.time,
-  notes:sample.text,shellfish_preferred:sample.preferred||[],shellfish_avoid:sample.avoid||[],
-  order_items:[{...sample.item,position:0}],
-  station_tasks:[{id:crypto.randomUUID(),station:sample.station,status:"por_iniciar",version:0}]});
+  notes:sample.lines.length===1?sample.text:"",shellfish_preferred:sample.preferred||[],shellfish_avoid:sample.avoid||[],...parts});
  localStorage.setItem(storageKey,JSON.stringify(rows));
+ return parts.station_tasks.map(task=>task.station);
 }
 export async function fetch(url,options={}){
  const endpoint=new URL(url),path=endpoint.pathname.split("/").pop(),params=endpoint.searchParams;
@@ -44,10 +58,7 @@ export async function fetch(url,options={}){
   if(previous)return reply({id:previous.id,duplicate:true});
   const id=crypto.randomUUID();
   const {items,...order}=p;
-  const stations=new Set(items.map(item=>item.category==="barcas"?"barcas":"bancada"));
-  rows.unshift({...order,id,ref:"TESTE-"+(rows.length+1),status:"ativa",history_version:0,
-   order_items:items.map((item,position)=>({...item,position})),
-   station_tasks:[...stations].map(station=>({id:crypto.randomUUID(),station,status:"por_iniciar",version:0}))});
+  rows.unshift({...order,id,ref:"TESTE-"+(rows.length+1),status:"ativa",history_version:0,...preparation(items)});
   save();return reply({id});
  }
  if(path==="create_counter_sheet"){
