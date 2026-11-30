@@ -1,5 +1,6 @@
 import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
+import {showProductReport} from './consulta-pedidos.js';
 import {preparationText,readFishNotes} from './preparacao.js';
 import {readPendingSms,smsCard,smsPreparationPending} from './sms.js';
 import "./mobile-menu.js";
@@ -42,6 +43,7 @@ function lineDescription(i){
 }
 
 const paths={
+ chart:'<path d="M4 3v17h17M8 16v-4m5 4V7m5 9V4"/>',
  oven:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M7 5.5h.5m3 0h.5m4.5 0H17"/><rect x="6" y="11" width="12" height="7" rx="1"/>',
  fillet:'<path d="M3 17c2-5 7-10 15-12l3 1-1 4C15 15 10 18 4 19Z"/><path d="m10 10 2 4m2-7 2 4"/>',
  wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1"/>',
@@ -510,7 +512,8 @@ function boardContent(pending=pendingCards()){
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
  const items=orders.filter(o=>listState==="all"||listState===stateKey(o)).sort(byTime);
- return `${button("users","Clientes e restaurantes","counter-history")}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${o.sms?"SMS":esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
+ const actions=`<div class="history-tools">${button("users","Clientes e restaurantes","counter-history")}${button("chart","Mais pedidos","product-report")}</div>`;
+ return `${actions}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${o.sms?"SMS":esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
 }
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
@@ -1154,6 +1157,11 @@ document.addEventListener("click",async e=>{
  const act=b.dataset.act;
  if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open();
  if(act==="counter-history")counter.directory();
+ if(act==="product-report"&&page==="historico"&&teamSession){
+  openDialog("product-report");
+  panel.innerHTML=modalHead("Histórico","Produtos mais pedidos")+'<div class="modal-body report"></div>';
+  showProductReport({panel,dialog,rest,today:dayNow,esc});
+ }
  if(act==="boat-order")startOrder("Equipa");
  if(act==="close"&&!busy)dialog.close();
  if(act==="focus"){focusMode=!focusMode;try{localStorage.setItem("ddm-modo-posto",String(focusMode))}catch{}document.body.classList.toggle("focus",focusMode);render();try{if(focusMode&&!document.fullscreenElement)await document.documentElement.requestFullscreen();else if(!focusMode&&document.fullscreenElement)await document.exitFullscreen();}catch{}}

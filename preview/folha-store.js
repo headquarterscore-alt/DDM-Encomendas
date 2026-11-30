@@ -1,9 +1,10 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
 import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms,undoSms} from "./sms-store.js";
+import {readReportPage,reportExamples} from "./mais-pedidos.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const catalogDemo=query.get("repetir")==="teste"?"repetir":query.get("preparacao")==="teste"?"preparacao":"";
+export const catalogDemo=["top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
 export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":catalogDemo?`ddm-preview-${catalogDemo}-v1`:"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";
@@ -57,6 +58,15 @@ export function openPreparationDemo(day){
   {item:{product:"Gamba da costa",category:"marisco_fresco",quantity:2,unit:"kg"}}
  ]});
 }
+export function openReportDemo(day){
+ const marker=storageKey+"-mes";
+ if(localStorage.getItem(marker)===day.slice(0,7))return;
+ const saved=JSON.parse(localStorage.getItem(storageKey)||"[]");
+ const examples=reportExamples(day,preparation,demoContact);
+ const ids=new Set(examples.map(row=>row.id));
+ localStorage.setItem(storageKey,JSON.stringify([...saved.filter(row=>!ids.has(row.id)),...examples]));
+ localStorage.setItem(marker,day.slice(0,7));
+}
 export async function fetch(url,options={}){
  if(isCut()||!navigator.onLine)throw new TypeError("Sem ligação.");
  return options.method==="POST"?editPreview(()=>respond(url,options)):respond(url,options);
@@ -83,6 +93,7 @@ function respond(url,options){
   return reply([...contacts.values()].slice(Number(params.get("offset")),Number(params.get("offset"))+100));
  }
  if(path==="orders"){
+  if(params.getAll("business_date").some(filter=>filter.startsWith("gte.")))return reply(readReportPage(rows,params));
   let found=rows.filter(o=>!o.trashed_at&&["business_date","id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
   if(params.has("order"))found.sort((a,b)=>b.business_date.localeCompare(a.business_date)||b.ref.localeCompare(a.ref));
   const offset=Number(params.get("offset"));

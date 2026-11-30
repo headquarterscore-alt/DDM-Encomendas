@@ -1,4 +1,4 @@
-import {acceptSample,catalogDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openPreparationDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
+import {acceptSample,catalogDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
 import {putPending} from '../src/outbox.js';
 import {smsDemo,smsKey,addPreviewSms} from './sms-store.js';
 
@@ -133,6 +133,7 @@ export function teamAuth(_base,_publicKey,onChange){
  if(smsDemo)Promise.resolve(editPreview(()=>{if(!localStorage.getItem(smsKey))addPreviewSms();})).then(start);
  else if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
  else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
+ else if(catalogDemo==="top")Promise.resolve(editPreview(()=>openReportDemo(dayInLisbon()))).then(start);
  else if(catalogDemo)Promise.resolve(editPreview(()=>openPreparationDemo(dayInLisbon()))).then(start);
  else if(mixedDemo)Promise.resolve(editPreview(openMixedDemo)).then(start);
  else queueMicrotask(start);
