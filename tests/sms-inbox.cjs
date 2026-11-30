@@ -1,0 +1,206 @@
+const assert=require('node:assert/strict');
+
+const sms=page=>page.locator('[data-sms-id]');
+const act=(page,action)=>sms(page).locator('[data-sms-action="'+action+'"]').click();
+const simulate=page=>page.locator('.sync + [data-act="simulate-sms"]').click();
+const storageKey='ddm-preview-sms-v1';
+const readState=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),storageKey);
+
+module.exports=async function testSmsInbox(browser,url){
+ const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
+ try{
+  const link=url+'/experimentar.html?sms=teste';
+  const fish=await context.newPage(),boats=await context.newPage();
+  await fish.goto(link+'#encomendas/bancada');
+  await sms(fish).waitFor();
+  await boats.goto(link+'#encomendas/barcas');
+  await sms(boats).waitFor();
+  const message='Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados.';
+  const id=await sms(fish).getAttribute('data-sms-id');
+  assert.equal(await sms(boats).getAttribute('data-sms-id'),id);
+  assert.ok((await sms(fish).innerText()).includes(message));
+  assert.equal(await sms(fish).locator('[data-sms-station]').inputValue(),'bancada');
+  assert.equal(await sms(boats).locator('[data-sms-station]').inputValue(),'barcas');
+  assert.equal(await fish.locator('[data-incoming-id]').count(),0);
+  const target=sms(boats).locator('[data-sms-station]');
+  await target.selectOption('bancada');
+
+  // Hold both decisions at the shared preview store until both taps have arrived.
+  await fish.evaluate(()=>new Promise(started=>{
+   navigator.locks.request('ddm-preview-write',()=>new Promise(release=>{
+    window.releaseSmsReviewWrite=release;started();
+   }));
+  }));
+  await Promise.all([act(fish,'aceitar'),act(boats,'aceitar')]);
+  await fish.waitForFunction(async()=> (await navigator.locks.query()).pending.filter(lock=>lock.name==='ddm-preview-write').length===2);
+  await fish.evaluate(()=>window.releaseSmsReviewWrite());
+  await sms(fish).waitFor({state:'detached'});
+  await sms(boats).waitFor({state:'detached'});
+  const first=(await readState(fish)).orders;
+  assert.equal(first.length,1);
+  assert.equal(first[0].sms_inbox_id,id);
+  assert.equal(first[0].counter_time_unset,true);
+  assert.deepEqual(first[0].station_tasks.map(t=>t.station),['bancada']);
+  const fishTicket=fish.locator('.bancada-ticket[data-order="'+first[0].id+'"]');
+  await fishTicket.waitFor();
+  assert.ok((await fishTicket.innerText()).includes(message));
+  await fish.reload();
+  await fishTicket.waitFor();
+  assert.ok((await fishTicket.innerText()).includes(message));
+  assert.equal(await sms(fish).count(),0);
+  await fishTicket.getByRole('button',{name:/Anular/}).waitFor();
+
+  await simulate(boats);
+  await sms(boats).waitFor();
+  await act(boats,'contactar');
+  await sms(boats).getByText(/Contactado/).first().waitFor();
+  await boats.reload();
+  await sms(boats).getByText(/Contactado/).first().waitFor();
+  await act(boats,'recusar');
+  await sms(boats).waitFor({state:'detached'});
+  const rejected=await readState(boats);
+  assert.equal(rejected.messages[0].status,'recusado');
+  assert.equal(rejected.orders.length,1);
+
+  await simulate(boats);
+  await sms(boats).waitFor();
+  // A restaurant can use angle brackets, accents and multiple lines in its SMS.
+  const literal='Amanhã <inteira> & «sem sal».\nDuas barcas, por favor.';
+  await boats.evaluate(({key,literal})=>{
+   const state=JSON.parse(localStorage.getItem(key));
+   state.messages[0].body=literal;
+   localStorage.setItem(key,JSON.stringify(state));
+  },{key:storageKey,literal});
+  await boats.reload();
+  await sms(boats).waitFor();
+  assert.ok((await sms(boats).textContent()).includes(literal));
+  assert.equal(await sms(boats).locator('inteira').count(),0);
+  await act(boats,'aceitar');
+  const boatTicket=boats.locator('.barcas-ticket');
+  await boatTicket.waitFor();
+  assert.ok((await boatTicket.textContent()).includes('<inteira> & «sem sal».'));
+  assert.equal(await boatTicket.locator('inteira').count(),0);
+  const accepted=await readState(boats);
+  assert.equal(accepted.orders[0].notes,literal);
+  assert.deepEqual(accepted.orders[0].station_tasks.map(t=>t.station),['barcas']);
+  assert.equal(accepted.orders.length,2);
+
+  await simulate(fish);
+  await act(fish,'contactar');
+  await sms(fish).getByText('Contactado',{exact:true}).waitFor();
+  await sms(fish).locator('[data-sms-station]').selectOption('ambos');
+  await sms(fish).locator('.sms-schedule summary').click();
+  const today=await fish.locator('#orderDay').inputValue();
+  const date=new Date(today+'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate()+1);
+  const tomorrow=date.toISOString().slice(0,10);
+  await sms(fish).locator('[data-sms-day]').fill(tomorrow);
+  await sms(fish).locator('[data-sms-time]').fill('18:00');
+  await act(fish,'aceitar');
+  await sms(fish).waitFor({state:'detached'});
+  const mixed=(await readState(fish)).orders[0];
+  assert.equal(mixed.counter_time_unset,false);
+  assert.equal(mixed.business_date,tomorrow);
+  assert.equal(mixed.scheduled_time,'18:00');
+  await fish.locator('[data-undo-sms="'+mixed.id+'"]').waitFor();
+  for(const page of [fish,boats]){
+   assert.equal(await page.locator('[data-order="'+mixed.id+'"]').count(),0);
+   await page.locator('#orderDay').fill(tomorrow);
+   const ticket=page.locator('[data-order="'+mixed.id+'"]');
+   await ticket.waitFor();
+   assert.ok((await ticket.innerText()).includes('18:00'));
+  }
+  assert.deepEqual(mixed.station_tasks.map(t=>t.station).sort(),['bancada','barcas']);
+
+  // Undo from tomorrow's queue. The original message must be immediately actionable.
+  const mixedTicket=page=>page.locator('[data-order="'+mixed.id+'"]');
+  await mixedTicket(fish).getByRole('button',{name:/Anular/}).click();
+  const restored=sms(fish);
+  await restored.getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  assert.equal(await fish.locator('#orderDay').inputValue(),today);
+  assert.equal(await restored.getAttribute('data-sms-id'),mixed.sms_inbox_id);
+  assert.equal(await restored.locator('.sms-text').innerText(),message);
+  await restored.getByText('Contactado',{exact:true}).waitFor();
+  await mixedTicket(boats).waitFor({state:'detached'});
+  await boats.locator('#orderDay').fill(today);
+  await sms(boats).waitFor();
+  await fish.reload();
+  await restored.getByText('Contactado',{exact:true}).waitFor();
+
+  // Route to the other station and undo from the receipt at the sending station.
+  await restored.locator('[data-sms-station]').selectOption('barcas');
+  await act(fish,'aceitar');
+  await restored.waitFor({state:'detached'});
+  const rerouted=(await readState(fish)).orders[0];
+  assert.notEqual(rerouted.id,mixed.id);
+  assert.equal(rerouted.sms_inbox_id,mixed.sms_inbox_id);
+  const remoteTicket=boats.locator('[data-order="'+rerouted.id+'"]');
+  await remoteTicket.waitFor();
+  const receiptUndo=fish.locator('[data-undo-sms="'+rerouted.id+'"]');
+  await receiptUndo.waitFor();
+  assert.equal(await receiptUndo.locator('xpath=ancestor::*[@data-order]').count(),0);
+  await receiptUndo.click();
+  await restored.getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  await remoteTicket.waitFor({state:'detached'});
+  await act(fish,'recusar');
+  await restored.waitFor({state:'detached'});
+  await boats.reload();
+  await boats.locator('[data-order="'+accepted.orders[0].id+'"]').waitFor();
+  assert.equal(await sms(boats).count(),0);
+  const finalState=await readState(fish);
+  const refused=finalState.messages.find(row=>row.id===mixed.sms_inbox_id);
+  assert.equal(refused.status,'recusado');
+  assert.equal(refused.decision_round,2);
+  assert.equal(refused.order_id,null);
+  assert.deepEqual(finalState.orders.filter(row=>!row.trashed_at).map(row=>row.id),[accepted.orders[0].id,first[0].id]);
+
+  // A ready task at Peixe-Marisco protects the order on the other station.
+  await simulate(boats);
+  await sms(boats).locator('[data-sms-station]').selectOption('ambos');
+  await act(boats,'aceitar');
+  await sms(boats).waitFor({state:'detached'});
+  const workingID=(await readState(boats)).orders[0].id;
+  const working=page=>page.locator('[data-order="'+workingID+'"]');
+  await working(boats).getByRole('button',{name:/Anular/}).waitFor();
+  await working(fish).getByRole('button',{name:'Pronta',exact:true}).click();
+  await working(boats).getByText('Peixe-Marisco: Prontas',{exact:true}).waitFor();
+  const undoOther=working(boats).getByRole('button',{name:/Anular/});
+  assert.ok(!await undoOther.count()||!await undoOther.isEnabled());
+  assert.equal((await readState(boats)).messages[0].status,'aceite');
+
+  // Once the mistaken tap is undone, the original acceptance can be reversed again.
+  await working(fish).getByRole('button',{name:'Desfazer',exact:true}).click();
+  await working(fish).getByRole('button',{name:'Pronta',exact:true}).waitFor();
+  const reopened=(await readState(fish)).orders.find(row=>row.id===workingID);
+  assert.ok(reopened.history_version>0);
+  assert.ok(reopened.station_tasks.every(task=>task.status==='por_iniciar'));
+  await undoOther.waitFor();
+
+  // Older cards can retain an assembly mark even with "por_iniciar" on both tasks.
+  for(const assembled of [true,false]){
+   await fish.evaluate(({key,id,assembled})=>{
+    const state=JSON.parse(localStorage.getItem(key));
+    const order=state.orders.find(row=>row.id===id);
+    order.station_tasks.find(task=>task.station==='barcas').assembly_done=assembled;
+    localStorage.setItem(key,JSON.stringify(state));
+   },{key:storageKey,id:workingID,assembled});
+   await fish.reload();
+   await working(fish).waitFor();
+   assert.equal(await working(fish).getByRole('button',{name:/Anular/}).count(),assembled?0:1);
+  }
+  await working(fish).getByRole('button',{name:/Anular/}).click();
+  await sms(fish).getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  assert.equal(await sms(fish).getAttribute('data-sms-id'),reopened.sms_inbox_id);
+  await working(boats).waitFor({state:'detached'});
+  await act(fish,'recusar');
+  await sms(fish).waitFor({state:'detached'});
+  assert.equal((await readState(boats)).messages[0].status,'recusado');
+
+  const other=await context.newPage();
+  await other.goto(url+'/experimentar.html?pedido=misto#encomendas/bancada');
+  await other.locator('[data-incoming-id]').waitFor();
+  assert.equal(await sms(other).count(),0);
+  assert.equal(await other.locator('.bancada-ticket').count(),0);
+ }finally{await context.close();}
+ console.log('PASS: SMS livre, duas aceitações simultâneas numa encomenda, anulação em ambos os postos, recusa após reabrir e preservação da preparação.');
+};

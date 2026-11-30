@@ -1,5 +1,6 @@
 import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
+import {readPendingSms,smsCard,smsPreparationPending} from './sms.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
 import {decodeNameDrawing,encodeNameDrawing,openPad} from './handwriting.js';
@@ -93,6 +94,9 @@ const unitKeys={"un.":"un","dz.":"dz","kg":"kg"};
 let teamSession=null,sessionEpoch=0;
 let pendingOrders=[];
 let pendingRemovals=[];
+let inbox=[],inboxError="",inboxRetryAt=0;
+let lastAcceptedSms=null;
+const smsChoices=new Map(),savingSms=new Set();
 const removedIds=new Set(),removedTokens=new Set();
 const locallyRemoved=row=>removedIds.has(row.id)||removedTokens.has(row.client_token);
 const deliveryQueue=orderDelivery({
@@ -119,17 +123,18 @@ function showSession(next){
  if(previous===next?.user.id)return;
  sessionEpoch++;serial++;fetchDay=null;orders=[];rawOrders.clear();refs.clear();loaded=false;synced=false;networkProblem=false;
  removedIds.clear();removedTokens.clear();trashTarget=null;
+ inbox=[];inboxError="";inboxRetryAt=0;lastAcceptedSms=null;savingSms.clear();smsChoices.clear();
  counter.reset();drafts.clear();draft=null;quick=null;qEntry=null;detailId=null;saveMessage="";savingId=null;clearUndo();lastSync=0;
  if(dialog.open)dialog.close();panel.replaceChildren();main.replaceChildren();
  $("#networkStatus").hidden=true;$("#writeStatus").textContent="";$("#toast").classList.remove("on");
  const epoch=sessionEpoch;
  deliveryQueue.reset().then(()=>{if(next&&epoch===sessionEpoch)route();});
 }
-async function rest(path,payload){
+async function rest(path,payload,affectsConnection=true){
  const epoch=sessionEpoch,token=teamSession?.access_token;
  if(!token)throw Error("Inicia sessão.");
  let r,text;try{r=await fetch(base+"/rest/v1/"+path,{signal:AbortSignal.timeout(8000),method:payload?"POST":"GET",headers:{apikey:publicKey,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});text=await r.text();}catch{
-  if(epoch===sessionEpoch){synced=false;networkProblem=true;renderSync();}
+  if(epoch===sessionEpoch&&affectsConnection){synced=false;networkProblem=true;renderSync();}
   throw Error("Sem ligação à loja. Verifica a ligação à internet.");
  }
  if(epoch!==sessionEpoch)throw Error("Inicia sessão.");
@@ -138,7 +143,7 @@ async function rest(path,payload){
  if(!r.ok&&path==="rpc/create_order"&&j?.code&&j.code!=="P0001")throw Object.assign(Error("Não foi possível registar a encomenda. Confirme os dados e tente novamente."),{status:r.status});
  if(r.status===404&&path==="rpc/create_counter_sheet")throw Object.assign(Error("A folha aguarda a atualização da base de dados."),{status:r.status});
  if(r.status===404&&path==="rpc/trash_order")throw Object.assign(Error("O caixote aguarda a atualização da base da loja."),{status:r.status});
- if(!r.ok)throw Object.assign(Error(j?.message||"O servidor não respondeu como esperado (erro "+r.status+"). Tenta novamente."),{status:r.status});
+ if(!r.ok)throw Object.assign(Error(j?.message||"O servidor não respondeu como esperado (erro "+r.status+"). Tenta novamente."),{status:r.status,code:j?.code});
  if(text&&j===null)throw Error("Resposta inesperada do servidor. Tenta novamente.");
  return j??{};
 }
@@ -146,16 +151,21 @@ function convertRow(o){
  const id=o.id;refs.set(id,o.ref);rawOrders.set(id,o);
  const tasks=Object.fromEntries(o.station_tasks.map(t=>[t.station,statusKeys.indexOf(t.status)]));
  const taskVersions=Object.fromEntries(o.station_tasks.map(t=>[t.station,t.version]));
- const items=o.order_items.sort((a,b)=>a.position-b.position).map((i,k)=>{
+ const smsUndoAvailable=!!o.sms_inbox_id&&o.status==="ativa"&&smsPreparationPending(o.station_tasks);
+ const items=o.sms_inbox_id?[]:o.order_items.sort((a,b)=>a.position-b.position).map((i,k)=>{
  let p=catalog.find(p=>p.name===i.product&&catKeys[p.cat]===i.category);
  if(!p){p={id:"custom-"+i.category+"-"+i.product,cat:catKeys.indexOf(i.category),name:i.product,unit:{"kg":"kg","un":"un.","dz":"dz."}[i.unit]||"un."};catalog.push(p);}
  return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
- return {id,taskVersions,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
+ return {id,taskVersions,smsUndoAvailable,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
+}
+async function readVisibleOrder(uuid){
+ const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));
+ return rows[0]&&!rows[0].trashed_at&&!locallyRemoved(rows[0])?convertRow(rows[0]):null;
 }
 async function readOne(uuid){
- const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));
- if(!rows[0]||locallyRemoved(rows[0]))throw Error("Esta encomenda já saiu da lista.");
- return convertRow(rows[0]);
+ const order=await readVisibleOrder(uuid);
+ if(!order)throw Error("Esta encomenda já saiu da lista.");
+ return order;
 }
 // O formulário rápido da equipa não tem estes campos. Omiti-los mantém o formato antigo da RPC,
 // que continua a aceitar encomendas sem ocasião, pessoas nem marisco.
@@ -216,6 +226,7 @@ async function request(url,data){
 }
 function route(){
  if(!teamSession)return;
+ lastAcceptedSms=null;
  clearUndo();
  const [raw,param]=location.hash.slice(1).split("/");page=["cliente","historico"].includes(raw)?raw:"encomendas";
  if(page==="encomendas"){
@@ -232,24 +243,52 @@ function route(){
  document.body.classList.toggle("focus",focusMode);if(dialog.open)dialog.close();render();sync();if(page==="cliente")startOrder();
 }
 function selectStation(s){
- if(!Object.hasOwn(stations,s))return;if(s!==station)clearUndo();station=s;try{localStorage.setItem("ddm-posto",s)}catch{}
+ if(!Object.hasOwn(stations,s))return;if(s!==station){clearUndo();lastAcceptedSms=null;}station=s;try{localStorage.setItem("ddm-posto",s)}catch{}
  history.replaceState(null,"","#encomendas/"+s);filter="all";render();
 }
 
 let lastSync=0,fetchDay=null,networkProblem=false;
+async function fetchInbox(){
+ if(page!=="encomendas"||day!==dayNow()||(smsPreview&&!smsPreview.smsDemo)||Date.now()<inboxRetryAt)return null;
+ try{
+  const messages=await readPendingSms(path=>rest(path,undefined,false));
+  return {messages,error:""};
+ }catch(error){
+  if(error.status===404&&["PGRST205","42P01"].includes(error.code))return {messages:[],error:"",retryAt:Date.now()+60000};
+  return {messages:inbox,error:"Não foi possível atualizar os SMS. A tentar novamente…"};
+ }
+}
 async function sync(){
  if(busy||!teamSession)return;
  if(!navigator.onLine){synced=false;networkProblem=true;renderSync();return;}
- const selected=day;if(fetchDay===selected)return;fetchDay=selected;
+ const selected=day;if(fetchDay?.day===selected)return;
+ const reading={day:selected};fetchDay=reading;
  const current=++serial;
  try{
- const data=await request("/api/orders?day="+encodeURIComponent(selected));if(current!==serial||day!==selected)return;
- const changed=JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
+ const [data,messages]=await Promise.all([request("/api/orders?day="+encodeURIComponent(selected)),fetchInbox()]);
+ if(current!==serial||day!==selected)return;
+ const receipt=lastAcceptedSms;
+ const previousReceiptRevision=receipt?.order?.revision;
+ if(receipt){
+  const accepted=data.orders.find(order=>order.id===receipt.id)||
+   (receipt.order?.day===selected?null:await readVisibleOrder(receipt.id));
+  if(current!==serial||day!==selected)return;
+  if(receipt===lastAcceptedSms){
+   if(accepted?.smsUndoAvailable&&(accepted.day!==day||accepted.tasks[station]===undefined))receipt.order=accepted;
+   else lastAcceptedSms=null;
+  }
+ }
+ const inboxChanged=messages&&(JSON.stringify(inbox)!==JSON.stringify(messages.messages)||inboxError!==messages.error);
+ if(messages){
+  inbox=messages.messages;inboxError=messages.error;inboxRetryAt=messages.retryAt||0;
+  for(const id of smsChoices.keys())if(!inbox.some(message=>message.id===id))smsChoices.delete(id);
+ }
+ const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
  orders=data.orders;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
  if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}}
  void deliveryQueue.resume();
  }catch{if(current!==serial||day!==selected)return;synced=false;networkProblem=true;if(!loaded)render();}
- finally{if(fetchDay===selected)fetchDay=null;renderSync();}
+ finally{if(fetchDay===reading)fetchDay=null;renderSync();}
 }
 function renderSync(){
  if(!teamSession)return;
@@ -259,7 +298,18 @@ function renderSync(){
  b.hidden=!networkProblem;b.querySelector("span").textContent="Podes continuar a registar encomendas neste aparelho.";
  document.querySelectorAll("[data-advance],[data-task],[data-handoff],[data-confirm],[data-quick-undo],#historyConfirm button[type=submit]").forEach(el=>{el.disabled=busy||!synced;});
  document.querySelectorAll("[data-retry-order]").forEach(el=>{el.disabled=!synced;});
+ document.querySelectorAll("[data-sms-id]").forEach(card=>{
+  const saving=savingSms.has(card.dataset.smsId);
+  card.querySelectorAll("button,select,input").forEach(control=>{control.disabled=saving||!synced||!!inboxError;});
+  card.querySelector("[data-sms-saving]").textContent=saving?"A guardar…":"";
+ });
  document.querySelectorAll("[data-saving]").forEach(el=>{el.textContent=el.dataset.saving===savingId?saveMessage:"";});
+ document.querySelectorAll("[data-undo-sms]").forEach(el=>{
+  const saving=savingSms.has(el.dataset.messageId);
+  el.disabled=busy||!synced||saving;
+  el.querySelector("span").textContent=saving?"A anular…":"Anular";
+  if(saving)el.closest("[data-order]")?.querySelector("[data-advance]")?.setAttribute("disabled","");
+ });
  const status=$("#writeStatus");status.textContent=saveMessage;
 }
 function trashButton(id,pending=false){
@@ -315,7 +365,7 @@ function toolbar(total){
  }).join("");
  return `<div class="queuehead"><div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div><div class="tools">${datePicker()}</div></div>${queue?`<div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>`:""}`;
 }
-const handoffLabel=o=>o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
+const handoffLabel=o=>o.sms||o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
 function avoidNote(o){
  return o.avoid.length?`<p class="avoid-note"><strong>Marisco a evitar</strong> · ${esc(o.avoid.join(", "))}</p>`:"";
 }
@@ -341,20 +391,86 @@ function refreshDeadlines(){
 function orderCard(o,n){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
- return `<article class="ticket ${cls[n]} ${station}-ticket${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
+ return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
- ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${icon(modeIcon(o),18)}${esc(o.delivery)}</span></div>`}
- <div class="ticket-products">${o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:`<div class="ticket-product"><div class="product-heading"><h4>${esc(label(i))}</h4><strong class="product-quantity">${fmtQty(i.qty)} <span>${esc(unit(i))}</span></strong></div><p class="product-cut">Corte: <strong>${esc(i.cut||"Não indicado")}</strong></p>${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`).join("")}</div>
- ${o.sheet?"":station==="barcas"?avoidNote(o):contactActions(o)}
- ${o.note&&!o.sheet?`<p class="ticket-note">${esc(o.note)}</p>`:""}
- ${n<2?`<button class="ticket-action primary" data-advance="${o.id}">Pronta</button>`:""}
+ ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
+ <div class="ticket-products">${o.sms?`<p class="sms-text">${esc(o.note)}</p>`:o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:`<div class="ticket-product"><div class="product-heading"><h4>${esc(label(i))}</h4><strong class="product-quantity">${fmtQty(i.qty)} <span>${esc(unit(i))}</span></strong></div><p class="product-cut">Corte: <strong>${esc(i.cut||"Não indicado")}</strong></p>${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`).join("")}</div>
+ ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
+ ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
+ ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${o.smsUndoAvailable?smsUndoButton(o):""}</div>`:""}
  ${n===2?`<div class="ticket-completion"><p class="completion">${icon("check",18)} ${o.handed?"Entregue":station==="barcas"?"Barcas concluídas":"Preparação concluída"}</p>${canUndo(o)&&(!undoAction.target||undoAction.target===station)?`<button type="button" class="btn card-undo" data-quick-undo="${o.id}">${icon("undo",21)} Desfazer</button>`:""}</div>
  ${o.handed?"":globalState(o)===2?`<button class="ticket-action primary" data-handoff="${o.id}">${handoffLabel(o)}</button>`:`<p class="awaiting">A aguardar ${other==="barcas"?"as Barcas":"Peixe-Marisco"}</p>`}`:""}
  ${o.tasks[other]!==undefined&&n!==2?`<p class="other-station">${stations[other]}: ${states[o.tasks[other]]}</p>`:""}
  <p class="card-save" data-saving="${o.id}"></p></article>`;
 }
 function empty(text){return `<div class="empty">${icon("bando",24)}<span>${text}</span></div>`;}
-function boardContent(pending=smsPreview?.cardsFor(day)||[]){
+function smsUndoButton(o){
+ return `<button type="button" class="btn card-undo sms-undo" data-undo-sms="${esc(o.id)}" data-message-id="${esc(o.sms)}" data-revision="${o.revision}" aria-label="Anular aceitação do SMS">${icon("undo",19)}<span>Anular</span></button>`;
+}
+async function undoSms(button){
+ const id=button.dataset.undoSms,sms=button.dataset.messageId;
+ if(!synced||busy||savingSms.has(sms))return;
+ const epoch=sessionEpoch,originDay=day,originStation=station;
+ const order=findOrder(id)||lastAcceptedSms?.order;
+ let restored=false;
+ savingSms.add(sms);renderSync();
+ try{
+  await rest("rpc/undo_shop_sms",{p_id:sms,p_order_id:id,p_expected_revision:Number(button.dataset.revision)});
+  if(epoch!==sessionEpoch)return;
+  removedIds.add(id);
+  orders=orders.filter(o=>o.id!==id);
+  if(lastAcceptedSms?.id===id)lastAcceptedSms=null;
+  if(page==="encomendas"&&day===originDay&&station===originStation){
+   filter="all";
+   if(day!==dayNow()){day=dayNow();orders=[];loaded=false;}
+   if(order?.id===id){
+    const destinations=Object.keys(order.tasks);
+    smsChoices.set(sms,{station:destinations.length===2?"ambos":destinations[0],
+     day:order.day<day?day:order.day,time:order.time==="Hora a combinar"?"":order.time});
+   }
+   restored=true;
+  }
+  render();
+ }catch(error){
+  if(epoch===sessionEpoch)notice(error.code==="P0001"?error.message:"Não foi possível confirmar a anulação. Verifica o estado do pedido.");
+ }finally{
+  if(epoch===sessionEpoch){
+   savingSms.delete(sms);serial++;fetchDay=null;renderSync();await sync();
+   if(restored&&page==="encomendas"&&station===originStation&&document.activeElement===document.body)
+    document.querySelector(`[data-sms-id="${CSS.escape(sms)}"]`)?.focus();
+  }
+ }
+}
+async function decideSms(button){
+ const card=button.closest("[data-sms-id]");
+ const id=card.dataset.smsId,action=button.dataset.smsAction;
+ if(savingSms.has(id)||!synced||inboxError)return;
+ const destination=card.querySelector("[data-sms-station]").value;
+ const dayInput=card.querySelector("[data-sms-day]"),timeInput=card.querySelector("[data-sms-time]");
+ if(action==="aceitar"&&(!dayInput.reportValidity()||!timeInput.reportValidity()))return;
+ const epoch=sessionEpoch,originDay=day,originStation=station;
+ savingSms.add(id);renderSync();
+ try{
+  const result=await rest("rpc/decide_shop_sms",{p_id:id,p_action:action,p_station:destination,p_day:dayInput.value||null,p_time:timeInput.value||null,p_expected_round:Number(card.dataset.decisionRound)});
+  if(epoch!==sessionEpoch)return;
+  if(result.status==="contactado")inbox=inbox.map(message=>message.id===id?{...message,status:"contactado"}:message);
+  else inbox=inbox.filter(message=>message.id!==id);
+  if(result.status==="aceite"&&page==="encomendas"&&day===originDay&&station===originStation)lastAcceptedSms={id:result.order_id,order:null};
+  render();
+ }catch{
+  if(epoch===sessionEpoch)notice("Não foi possível confirmar a alteração ao SMS. Verifica o estado do pedido.");
+ }finally{
+  if(epoch===sessionEpoch){
+   savingSms.delete(id);serial++;fetchDay=null;renderSync();await sync();
+  }
+ }
+}
+function pendingCards(){
+ const local=smsPreview?.cardsFor(day)||[];
+ const today=dayNow();
+ return day===today?[...inbox.map(message=>smsCard(message,smsChoices.get(message.id),station,today,esc)),...local]:local;
+}
+function boardContent(pending=pendingCards()){
  const shown=orders.filter(o=>!o.cancelled && (!o.handed||canUndo(o)) && o.tasks[station]!==undefined).sort(byTime);
  const lanes=preparationStates.map(n=>{
   const title=states[n];
@@ -370,12 +486,14 @@ function boardContent(pending=smsPreview?.cardsFor(day)||[]){
    <div class="lane-body">${cards.join("")||empty(message)}</div>
   </section>`;
  });
- return `<div class="board">${lanes.join("")}</div>`;
+ const accepted=lastAcceptedSms?.order;
+ const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${dateText(accepted.day,{day:"numeric",month:"short"})}</small></div>${smsUndoButton(accepted)}</div>`:"";
+ return `${inboxError&&day===dayNow()?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
 }
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
  const items=orders.filter(o=>listState==="all"||listState===stateKey(o)).sort(byTime);
- return `${button("users","Clientes e restaurantes","counter-history")}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
+ return `${button("users","Clientes e restaurantes","counter-history")}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${o.sms?"SMS":esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
 }
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
@@ -383,13 +501,13 @@ function render(){
  $("#pendingOrders").hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
  document.querySelectorAll("[data-nav]").forEach(a=>{a.classList.toggle("active",a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
- const pending=page==="encomendas"?smsPreview?.cardsFor(day)||[]:[];
+ const pending=page==="encomendas"?pendingCards():[];
  const total=page==="encomendas"?pending.length+orders.filter(o=>!o.cancelled&&!o.handed&&o.tasks[station]!==undefined).length:orders.length;
  main.innerHTML=header()+(page==="cliente"?clientContent():(page==="encomendas"&&!focusMode?stationCards():"")+toolbar(total)+`<div id="results">${page==="encomendas"?boardContent(pending):listContent()}</div>`)+`<footer><span>Delicias do Mar <b>·</b> Loulé</span><span>${icon("waves",19)} Central de encomendas</span></footer>`;
  updateClock();renderSync();
 }
 function rerenderResults(){const el=$("#results");if(el)el.innerHTML=page==="encomendas"?boardContent():listContent();renderSync();}
-function setDay(d){if(!d||d===day)return;day=d;orders=[];loaded=false;synced=false;render();sync();}
+function setDay(d){if(!d||d===day)return;day=d;lastAcceptedSms=null;orders=[];loaded=false;synced=false;render();sync();}
 function updateOrder(o){if(o.day!==day)return;const i=orders.findIndex(x=>x.id===o.id);if(i<0)orders.push(o);else if(orders[i].version<=o.version)orders[i]=o;}
 async function mutate(o,action,extra={}){
  if(busy||!o||(o.handed&&action!=="undo")||(o.cancelled&&action!=="reopen"))return;
@@ -432,7 +550,7 @@ function askTrash(id,entry,order){
  panel.innerHTML=modalHead(esc(ref),"Retirar encomenda?")+`<div class="modal-body trash-confirmation">
   <strong class="trash-customer">${displayName(name)}</strong>
   <p>${date?dateText(date,{day:"numeric",month:"long"})+" · ":""}${esc(time)}</p>
-  ${drawing?sheetImage(drawing):`<ul>${items.map(item=>`<li>${esc(item)}</li>`).join("")}</ul>`}
+  ${order?.sms?`<p class="sms-text">${esc(order.note)}</p>`:drawing?sheetImage(drawing):`<ul>${items.map(item=>`<li>${esc(item)}</li>`).join("")}</ul>`}
   <p>A encomenda sai dos postos e do histórico.</p>
   <p data-trash-error role="alert"></p><div class="trash-actions">
   <button type="button" class="btn" data-act="close">Manter encomenda</button>
@@ -497,8 +615,8 @@ function drawDetail(){
  const o=findOrder(detailId);if(!o)return;
  const pos=dialog.scrollTop;
  const state=o.cancelled?"Cancelada":o.handed?"Entregue":globalState(o)===2?"Pronta para entrega":"Por preparar";
- panel.innerHTML=modalHead(`${code(o.id)} · ${esc(o.channel)}`,displayName(o.name))+`<div class="modal-body"><div class="detail-info"><span>${icon("calendar",16)}${dateText(o.day,{day:"numeric",month:"short"})} · ${esc(o.time)}</span><span>${icon(modeIcon(o),16)}${esc(o.delivery)}</span><span>${icon("user",16)}${typeName(o)}</span></div>
- ${o.address?`<p class="detail-contact">${esc(o.address)}</p>`:""}${o.note&&!o.sheet?`<div class="note">${icon("note",17)}<div><strong>Notas de preparação</strong><p>${esc(o.note)}</p></div></div>`:""}
+ panel.innerHTML=modalHead(`${code(o.id)} · ${esc(o.channel)}`,displayName(o.name))+`<div class="modal-body"><div class="detail-info"><span>${icon("calendar",16)}${dateText(o.day,{day:"numeric",month:"short"})} · ${esc(o.time)}</span>${o.sms?"":`<span>${icon(modeIcon(o),16)}${esc(o.delivery)}</span>`}<span>${icon("user",16)}${typeName(o)}</span></div>
+ ${o.address?`<p class="detail-contact">${esc(o.address)}</p>`:""}${o.note&&!o.sheet?`<div class="note">${icon("note",17)}<div><strong>${o.sms?"SMS original":"Notas de preparação"}</strong><p>${esc(o.note)}</p></div></div>`:""}
  ${o.tasks.barcas!==undefined?avoidNote(o)+boatContact(o):contactActions(o)}
  ${o.party?`<p>${esc(o.party)} pessoas · ${esc(occasions[o.occasion]||"")} ${esc(o.occasionOther||"")}</p>`:""}
  ${o.liked.length?`<p>Marisco preferido: ${esc(o.liked.join(", "))}</p>`:""}
@@ -836,9 +954,23 @@ document.addEventListener("input",e=>{
  }
  persistDraft();
 });
+document.addEventListener("toggle",e=>{
+ if(e.target.isConnected&&e.target.matches(".sms-schedule")){
+  const id=e.target.closest("[data-sms-id]").dataset.smsId;
+  smsChoices.set(id,{...smsChoices.get(id),open:e.target.open});
+ }
+},true);
 document.addEventListener("change",e=>{
  const t=e.target;
  if(t.id==="cancelReason"){const other=$("#otherReason");other.hidden=t.value!=="Outro";other.querySelector("input").required=!other.hidden;return;}
+ const sms=t.closest("[data-sms-id]");
+ if(sms){
+  const choice={station:sms.querySelector("select").value,day:sms.querySelector("[data-sms-day]").value,time:sms.querySelector("[data-sms-time]").value,open:sms.querySelector("details").open};
+  smsChoices.set(sms.dataset.smsId,choice);
+  const date=!choice.day||choice.day===dayNow()?"Hoje":choice.day.split("-").reverse().join("/");
+  sms.querySelector("summary").textContent=date+" · "+(choice.time||"Hora a combinar");
+  return;
+ }
  if(t.id==="orderDay"){setDay(t.value);return;}
  if(quick&&t.dataset.qf==="o.delivery"){quick.delivery=t.value;drawQuick();return;}
  if(quick&&t.dataset.qf==="i.cut")t.closest("details").querySelector("summary").textContent=t.value+" · Alterar corte ou notas";
@@ -870,7 +1002,7 @@ document.addEventListener("submit",e=>{
  }
 });
 document.addEventListener("click",async e=>{
- const picker=e.target.closest("#quizForm .field,#qOrderForm .field,#counterForm .counter-schedule .field")?.querySelector('input[type="date"],input[type="time"]');
+ const picker=e.target.closest("#quizForm .field,#qOrderForm .field,#counterForm .counter-schedule .field,.sms-schedule label")?.querySelector('input[type="date"],input[type="time"]');
  if(picker?.showPicker){try{picker.focus();picker.showPicker();e.preventDefault();return;}catch{/* Preferência nativa do navegador. */}}
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
  const b=e.target.closest("button");if(!b)return;
@@ -885,9 +1017,11 @@ document.addEventListener("click",async e=>{
   askTrash(id,null,findOrder(id)||counter.historyOrder(id));return;
  }
  if(b.dataset.retryOrder){b.disabled=true;await deliveryQueue.resume(b.dataset.retryOrder);renderSync();return;}
+ if(b.dataset.undoSms){await undoSms(b);return;}
+ if(b.dataset.smsAction){await decideSms(b);return;}
  if(smsPreview&&b.dataset.act==="simulate-sms"){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
-  if(day!==dayNow())setDay(dayNow());else render();
+  if(day!==dayNow())setDay(dayNow());else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
   return;
  }
  if(smsPreview&&b.dataset.decision){

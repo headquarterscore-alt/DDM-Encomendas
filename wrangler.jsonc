@@ -1,7 +1,8 @@
 {
   "name": "ddm-encomendas",
+  "main": "worker/sms.mjs",
   "compatibility_date": "2026-11-21",
   "previews": {},
-  "assets": { "directory": "./dist" },
-  "build": { "command": "node build.mjs", "watch_dir": ["src", "service-worker.template.js"] }
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/sms"] },
+  "build": { "command": "node build.mjs", "watch_dir": ["src", "worker", "service-worker.template.js"] }
 }

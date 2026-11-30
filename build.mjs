@@ -51,10 +51,11 @@ hash.update(page);
 // A separate review build uses a local store so trial orders never reach the shop.
 let branch=process.env.WORKERS_CI_BRANCH||process.env.CF_PAGES_BRANCH;
 if(!branch){try{branch=execFileSync('git',['branch','--show-current'],{cwd:project,encoding:'utf8'}).trim();}catch{}}
-const hasReview=['feat/folha-balcao','feat/telemovel','feat/pedido-misto','feat/pedidos-offline','feat/caixote'].includes(branch)||process.argv.includes('--preview-folha');
+const hasReview=['feat/folha-balcao','feat/telemovel','feat/pedido-misto','feat/pedidos-offline','feat/caixote','feat/entrada-sms'].includes(branch)||process.argv.includes('--preview-folha');
 if(hasReview){
- const demo=await build({entryPoints:[resolve(src,'app.js')],bundle:true,platform:'browser',format:'esm',minify:true,write:false,
-  inject:[resolve(project,'preview/folha-store.js'),resolve(project,'preview/folha-session.js')],
+ const reviewImports='import {fetch} from "../preview/folha-store.js";\nimport {simulatedOrders} from "../preview/folha-session.js";\n';
+ const demo=await build({stdin:{contents:reviewImports+read('app.js'),resolveDir:src,sourcefile:'app.js'},
+  bundle:true,platform:'browser',format:'esm',minify:true,write:false,
   plugins:[{name:'isolated-session',setup(builder){
    builder.onResolve({filter:/team-auth\.js$/},()=>({path:resolve(project,'preview/folha-session.js')}));
   }}]});

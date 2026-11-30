@@ -40,6 +40,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
   if(!live)for(const context of contexts)await context.route(base+'/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    assert.match(route.request().headers().authorization||'',/^Bearer /);
+   if(path.endsWith('/sms_inbox'))return route.fulfill({json:[]});
    if(path.endsWith('/rpc/update_task')){
     mutations++;await wait(450);
     if(failNext){failNext=false;return route.fulfill({status:500,json:{message:'Falha simulada ao guardar'}});}
@@ -247,6 +248,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
   if(!live)await require("./offline.cjs")(browser,url,base);
   if(!live&&existsSync(resolve(root,"dist/experimentar.html"))){
    await require("./recebidos.cjs")(browser,url);
+   await require("./sms-inbox.cjs")(browser,url);
    await require("./caixote.cjs")(browser,url);
   }
   assert.deepEqual(errors,[]);

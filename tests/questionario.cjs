@@ -6,6 +6,7 @@ module.exports=async function testQuestionnaire(browser,url,base){
  const rows=[],submitted=[],attempts=[];
  await context.route(base+'/**',async route=>{
   const path=new URL(route.request().url());
+  if(path.pathname.endsWith('/sms_inbox'))return route.fulfill({json:[]});
   if(path.pathname.endsWith('/rpc/create_order')){
    const {payload}=route.request().postDataJSON();
    attempts.push(payload.client_token);
