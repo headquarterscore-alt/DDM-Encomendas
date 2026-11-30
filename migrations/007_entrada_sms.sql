@@ -126,7 +126,7 @@ begin
                             'accepted_station',msg.accepted_station,'decision_round',msg.decision_round);
 end $$;
 
-create function public.undo_shop_sms(p_id uuid, p_order_id uuid)
+create function public.undo_shop_sms(p_id uuid, p_order_id uuid, p_expected_revision integer default 0)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   msg public.sms_inbox%rowtype;
@@ -144,9 +144,14 @@ begin
   -- update_task e change_order_status (002) bloqueiam esta mesma linha antes de agir.
   select * into sale from public.orders where id=p_order_id for update;
   if not found or sale.sms_inbox_id is distinct from p_id or sale.trashed_at is not null
-     or sale.status <> 'ativa' or sale.history_version <> 0
-     or exists (select from public.station_tasks where order_id=p_order_id and status<>'por_iniciar') then
+     or sale.status <> 'ativa'
+     or not exists (select from public.station_tasks where order_id=p_order_id)
+     or exists (select from public.station_tasks where order_id=p_order_id
+       and (status is distinct from 'por_iniciar' or shellfish_collected or assembly_done or cooking<>'por_cozer')) then
     raise exception 'A preparação já mudou. A aceitação não pode ser anulada.';
+  end if;
+  if sale.history_version is distinct from p_expected_revision then
+    raise exception 'A encomenda mudou. Atualiza a fila e tenta novamente.';
   end if;
   -- Libertar a ligação única e arquivar a encomenda com as suas tarefas usando a 006.
   update public.orders set sms_inbox_id=null where id=p_order_id;
@@ -159,9 +164,9 @@ end $$;
 
 revoke all on function public.receive_shop_sms(text,text,text,timestamptz),
   public.decide_shop_sms(uuid,text,text,date,time,integer),
-  public.undo_shop_sms(uuid,uuid) from public, anon, authenticated, service_role;
+  public.undo_shop_sms(uuid,uuid,integer) from public, anon, authenticated, service_role;
 grant execute on function public.receive_shop_sms(text,text,text,timestamptz) to service_role;
 grant execute on function public.decide_shop_sms(uuid,text,text,date,time,integer),
-  public.undo_shop_sms(uuid,uuid) to authenticated;
+  public.undo_shop_sms(uuid,uuid,integer) to authenticated;
 notify pgrst, 'reload schema';
 commit;

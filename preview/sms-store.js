@@ -1,4 +1,6 @@
 // The review bundle uses a single local write for the decision and its order.
+import {smsPreparationPending} from "../src/sms.js";
+
 export const smsDemo=new URLSearchParams(location.search).get("sms")==="teste";
 export const smsKey="ddm-preview-sms-v1";
 
@@ -49,15 +51,16 @@ export function decideSms(state,{p_id,p_action,p_station="bancada",p_day,p_time,
  return reply(smsReceipt(message));
 }
 
-export function undoSms(state,{p_id,p_order_id},reply){
+export function undoSms(state,{p_id,p_order_id,p_expected_revision=0},reply){
  const message=state.messages.find(row=>row.id===p_id);
  if(!message)return reply({code:"P0001",message:"SMS não encontrado."},400);
  if(p_order_id&&message.last_undone_order_id===p_order_id&&["novo","contactado"].includes(message.status))return reply(smsReceipt(message));
  if(message.status!=="aceite"||message.order_id!==p_order_id)return reply({code:"P0001",message:"Esta aceitação já mudou. Atualiza a fila."},400);
  const order=state.orders.find(row=>row.id===p_order_id);
- if(!order||order.sms_inbox_id!==p_id||order.trashed_at||order.status!=="ativa"||order.history_version!==0||order.station_tasks.some(task=>task.status!=="por_iniciar")){
+ if(!order||order.sms_inbox_id!==p_id||order.trashed_at||order.status!=="ativa"||!smsPreparationPending(order.station_tasks)){
   return reply({code:"P0001",message:"A preparação já mudou. A aceitação não pode ser anulada."},400);
  }
+ if(order.history_version!==p_expected_revision)return reply({code:"P0001",message:"A encomenda mudou. Atualiza a fila e tenta novamente."},400);
  order.sms_inbox_id=null;
  order.trashed_at=new Date().toISOString();
  order.history_version++;

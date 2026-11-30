@@ -12,7 +12,7 @@ begin
     if has_schema_privilege(r,'ddm_007','usage')
        or has_function_privilege(r,'public.receive_shop_sms(text,text,text,timestamptz)','execute')<>(r='service_role')
        or has_function_privilege(r,'public.decide_shop_sms(uuid,text,text,date,time,integer)','execute')<>(r='authenticated')
-       or has_function_privilege(r,'public.undo_shop_sms(uuid,uuid)','execute')<>(r='authenticated')
+       or has_function_privilege(r,'public.undo_shop_sms(uuid,uuid,integer)','execute')<>(r='authenticated')
        or has_column_privilege(r,'public.sms_inbox','body','select')<>(r='authenticated')
        or has_column_privilege(r,'public.sms_inbox','message_id','select')
        or has_any_column_privilege(r,'public.sms_inbox','insert,update')
@@ -146,12 +146,22 @@ declare
   second_order uuid;
   task uuid;
   task_version integer;
+  revision integer;
+  flag jsonb;
   receipt jsonb;
 begin
   select t.msg,m.order_id into strict sms,original from sms_test_ids t join public.sms_inbox m on m.id=t.msg
     where t.chosen='ambos';
   select id,version into strict task,task_version from public.station_tasks where order_id=original and station='barcas';
-  receipt := public.undo_shop_sms(sms,original);
+  -- Um toque em Pronta, seguido de Desfazer, devolve ambos os postos ao estado inicial.
+  select version into task_version from public.update_task(task,task_version,'{"status":"pronta"}');
+  select version into task_version from public.update_task(task,task_version,'{"status":"por_iniciar"}');
+  select history_version into strict revision from public.orders where id=original;
+  begin
+    perform public.undo_shop_sms(sms,original,0);
+    raise exception 'Foi aceite uma anulação anterior ao toque em Pronta.';
+  exception when raise_exception then if sqlerrm not like 'A encomenda mudou.%' then raise; end if; end;
+  receipt := public.undo_shop_sms(sms,original,revision);
   if receipt<>jsonb_build_object('status','contactado','decision_round',1,'order_id',null,'accepted_station',null)
      or receipt<>public.undo_shop_sms(sms,original)
      or exists(select from public.orders where id=original)
@@ -200,6 +210,19 @@ begin
      or not exists(select from public.station_tasks where id=task and status='pronta') then
     raise exception 'Falha no restauro da encomenda preparada após conflito.';
   end if;
+  -- Apps anteriores podem reabrir o posto mantendo um passo de marisco registado.
+  for flag in select value from jsonb_array_elements(
+    '[{"shellfish_collected":true},{"assembly_done":true},{"cooking":"cozido_no_posto"},{"cooking":"dispensado"}]') loop
+    select version into task_version from public.station_tasks where id=task;
+    select version into task_version from public.update_task(task,task_version,'{"status":"pronta"}');
+    perform public.update_task(task,task_version,
+      '{"status":"por_iniciar","shellfish_collected":false,"assembly_done":false,"cooking":"por_cozer"}'::jsonb || flag);
+    select history_version into revision from public.orders where id=original;
+    begin
+      perform public.undo_shop_sms(sms,original,revision);
+      raise exception 'Foi descartada uma etapa de preparação: %', flag;
+    exception when raise_exception then if sqlerrm not like 'A preparação já mudou.%' then raise; end if; end;
+  end loop;
 end $$;
 reset role;
 set local role service_role;

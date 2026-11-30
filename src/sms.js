@@ -3,6 +3,13 @@ const receivedDate = new Intl.DateTimeFormat("pt-PT", {
  timeZone: "Europe/Lisbon", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
 });
 
+export function smsPreparationPending(tasks) {
+ return tasks.length > 0 && tasks.every(task =>
+  task.status === "por_iniciar" && !task.shellfish_collected && !task.assembly_done &&
+  (task.cooking ?? "por_cozer") === "por_cozer"
+ );
+}
+
 export async function readPendingSms(rest) {
  const messages = [];
  const pageSize = 100;

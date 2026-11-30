@@ -154,7 +154,7 @@ module.exports=async function testSmsInbox(browser,url){
   assert.equal(refused.order_id,null);
   assert.deepEqual(finalState.orders.filter(row=>!row.trashed_at).map(row=>row.id),[accepted.orders[0].id,first[0].id]);
 
-  // A decision at Barcas cannot remove an order that Peixe-Marisco has worked on.
+  // A ready task at Peixe-Marisco protects the order on the other station.
   await simulate(boats);
   await sms(boats).locator('[data-sms-station]').selectOption('ambos');
   await act(boats,'aceitar');
@@ -167,6 +167,34 @@ module.exports=async function testSmsInbox(browser,url){
   const undoOther=working(boats).getByRole('button',{name:/Anular/});
   assert.ok(!await undoOther.count()||!await undoOther.isEnabled());
   assert.equal((await readState(boats)).messages[0].status,'aceite');
+
+  // Once the mistaken tap is undone, the original acceptance can be reversed again.
+  await working(fish).getByRole('button',{name:'Desfazer',exact:true}).click();
+  await working(fish).getByRole('button',{name:'Pronta',exact:true}).waitFor();
+  const reopened=(await readState(fish)).orders.find(row=>row.id===workingID);
+  assert.ok(reopened.history_version>0);
+  assert.ok(reopened.station_tasks.every(task=>task.status==='por_iniciar'));
+  await undoOther.waitFor();
+
+  // Older cards can retain an assembly mark even with "por_iniciar" on both tasks.
+  for(const assembled of [true,false]){
+   await fish.evaluate(({key,id,assembled})=>{
+    const state=JSON.parse(localStorage.getItem(key));
+    const order=state.orders.find(row=>row.id===id);
+    order.station_tasks.find(task=>task.station==='barcas').assembly_done=assembled;
+    localStorage.setItem(key,JSON.stringify(state));
+   },{key:storageKey,id:workingID,assembled});
+   await fish.reload();
+   await working(fish).waitFor();
+   assert.equal(await working(fish).getByRole('button',{name:/Anular/}).count(),assembled?0:1);
+  }
+  await working(fish).getByRole('button',{name:/Anular/}).click();
+  await sms(fish).getByRole('button',{name:'Recusar',exact:true}).waitFor();
+  assert.equal(await sms(fish).getAttribute('data-sms-id'),reopened.sms_inbox_id);
+  await working(boats).waitFor({state:'detached'});
+  await act(fish,'recusar');
+  await sms(fish).waitFor({state:'detached'});
+  assert.equal((await readState(boats)).messages[0].status,'recusado');
 
   const other=await context.newPage();
   await other.goto(url+'/experimentar.html?pedido=misto#encomendas/bancada');

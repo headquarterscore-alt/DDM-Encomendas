@@ -1,6 +1,6 @@
 import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
-import {readPendingSms,smsCard} from './sms.js';
+import {readPendingSms,smsCard,smsPreparationPending} from './sms.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
 import {decodeNameDrawing,encodeNameDrawing,openPad} from './handwriting.js';
@@ -151,11 +151,12 @@ function convertRow(o){
  const id=o.id;refs.set(id,o.ref);rawOrders.set(id,o);
  const tasks=Object.fromEntries(o.station_tasks.map(t=>[t.station,statusKeys.indexOf(t.status)]));
  const taskVersions=Object.fromEntries(o.station_tasks.map(t=>[t.station,t.version]));
+ const smsUndoAvailable=!!o.sms_inbox_id&&o.status==="ativa"&&smsPreparationPending(o.station_tasks);
  const items=o.sms_inbox_id?[]:o.order_items.sort((a,b)=>a.position-b.position).map((i,k)=>{
  let p=catalog.find(p=>p.name===i.product&&catKeys[p.cat]===i.category);
  if(!p){p={id:"custom-"+i.category+"-"+i.product,cat:catKeys.indexOf(i.category),name:i.product,unit:{"kg":"kg","un":"un.","dz":"dz."}[i.unit]||"un."};catalog.push(p);}
  return {product:p.id,line:k+1,qty:Number(i.quantity||1),unit:({kg:"kg",un:"un.",dz:"dz."})[i.unit]||i.unit,note:i.notes||"",people:i.people,size:p.size||i.barca_size||"",use:i.meal_type==="petisco"?"Petisco":"Refeição",budget:i.budget,cut:i.cut?i.cut[0].toUpperCase()+i.cut.slice(1):"",done:tasks[catKeys[p.cat]==="barcas"?"barcas":"bancada"]===2};});
- return {id,taskVersions,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
+ return {id,taskVersions,smsUndoAvailable,sms:o.sms_inbox_id,sheet:o.counter_sheet,revision:o.history_version??0,cancelled:o.status==="cancelada",phone:normalizedPhone(o.customer_phone||o.notes?.match(/(?:^|\n)Contacto: ([^\n]+)/)?.[1]),avoid:o.shellfish_avoid||[],liked:o.shellfish_preferred||[],occasion:o.occasion,occasionOther:o.occasion_other,party:o.party_size,reason:o.cancel_reason,version:o.station_tasks.reduce((s,t)=>s+t.version,0),name:o.customer_name,type:o.customer_type,day:o.business_date,time:o.counter_time_unset?"Hora a combinar":o.scheduled_time.slice(0,5),delivery:o.fulfilment==="entrega"?"Entrega":"Levantamento",address:o.address,priority:o.priority!=="normal",note:o.notes,channel:o.sms_inbox_id?"SMS":o.source==="cliente"?"Cliente":"Equipa",handed:o.status==="entregue",items,tasks};
 }
 async function readVisibleOrder(uuid){
  const rows=await rest("orders?select=*,station_tasks(*),order_items(*)&id=eq."+encodeURIComponent(uuid));
@@ -267,13 +268,13 @@ async function sync(){
  const [data,messages]=await Promise.all([request("/api/orders?day="+encodeURIComponent(selected)),fetchInbox()]);
  if(current!==serial||day!==selected)return;
  const receipt=lastAcceptedSms;
- const hadReceipt=!!receipt?.order;
+ const previousReceiptRevision=receipt?.order?.revision;
  if(receipt){
   const accepted=data.orders.find(order=>order.id===receipt.id)||
    (receipt.order?.day===selected?null:await readVisibleOrder(receipt.id));
   if(current!==serial||day!==selected)return;
   if(receipt===lastAcceptedSms){
-   if(canUndoSms(accepted)&&(accepted.day!==day||accepted.tasks[station]===undefined))receipt.order=accepted;
+   if(accepted?.smsUndoAvailable&&(accepted.day!==day||accepted.tasks[station]===undefined))receipt.order=accepted;
    else lastAcceptedSms=null;
   }
  }
@@ -282,7 +283,7 @@ async function sync(){
   inbox=messages.messages;inboxError=messages.error;inboxRetryAt=messages.retryAt||0;
   for(const id of smsChoices.keys())if(!inbox.some(message=>message.id===id))smsChoices.delete(id);
  }
- const changed=hadReceipt!==!!lastAcceptedSms?.order||inboxChanged||JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
+ const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
  orders=data.orders;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
  if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}}
  void deliveryQueue.resume();
@@ -396,18 +397,15 @@ function orderCard(o,n){
  <div class="ticket-products">${o.sms?`<p class="sms-text">${esc(o.note)}</p>`:o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:`<div class="ticket-product"><div class="product-heading"><h4>${esc(label(i))}</h4><strong class="product-quantity">${fmtQty(i.qty)} <span>${esc(unit(i))}</span></strong></div><p class="product-cut">Corte: <strong>${esc(i.cut||"Não indicado")}</strong></p>${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`).join("")}</div>
  ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
  ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
- ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${canUndoSms(o)?smsUndoButton(o):""}</div>`:""}
+ ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${o.smsUndoAvailable?smsUndoButton(o):""}</div>`:""}
  ${n===2?`<div class="ticket-completion"><p class="completion">${icon("check",18)} ${o.handed?"Entregue":station==="barcas"?"Barcas concluídas":"Preparação concluída"}</p>${canUndo(o)&&(!undoAction.target||undoAction.target===station)?`<button type="button" class="btn card-undo" data-quick-undo="${o.id}">${icon("undo",21)} Desfazer</button>`:""}</div>
  ${o.handed?"":globalState(o)===2?`<button class="ticket-action primary" data-handoff="${o.id}">${handoffLabel(o)}</button>`:`<p class="awaiting">A aguardar ${other==="barcas"?"as Barcas":"Peixe-Marisco"}</p>`}`:""}
  ${o.tasks[other]!==undefined&&n!==2?`<p class="other-station">${stations[other]}: ${states[o.tasks[other]]}</p>`:""}
  <p class="card-save" data-saving="${o.id}"></p></article>`;
 }
 function empty(text){return `<div class="empty">${icon("bando",24)}<span>${text}</span></div>`;}
-function canUndoSms(o){
- return !!o?.sms&&!o.cancelled&&!o.handed&&o.revision===0&&Object.values(o.tasks).every(state=>state===0);
-}
 function smsUndoButton(o){
- return `<button type="button" class="btn card-undo sms-undo" data-undo-sms="${esc(o.id)}" data-message-id="${esc(o.sms)}" aria-label="Anular aceitação do SMS">${icon("undo",19)}<span>Anular</span></button>`;
+ return `<button type="button" class="btn card-undo sms-undo" data-undo-sms="${esc(o.id)}" data-message-id="${esc(o.sms)}" data-revision="${o.revision}" aria-label="Anular aceitação do SMS">${icon("undo",19)}<span>Anular</span></button>`;
 }
 async function undoSms(button){
  const id=button.dataset.undoSms,sms=button.dataset.messageId;
@@ -417,7 +415,7 @@ async function undoSms(button){
  let restored=false;
  savingSms.add(sms);renderSync();
  try{
-  await rest("rpc/undo_shop_sms",{p_id:sms,p_order_id:id});
+  await rest("rpc/undo_shop_sms",{p_id:sms,p_order_id:id,p_expected_revision:Number(button.dataset.revision)});
   if(epoch!==sessionEpoch)return;
   removedIds.add(id);
   orders=orders.filter(o=>o.id!==id);
