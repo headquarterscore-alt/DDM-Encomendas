@@ -1,5 +1,5 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
-import {smsDemo,smsKey,readSmsState,saveSmsState,decideSms,undoSms} from "./sms-store.js";
+import {smsDemo,smsKey,readSmsState,readSmsPage,saveSmsState,decideSms,undoSms} from "./sms-store.js";
 import {readReportPage,reportExamples} from "./mais-pedidos.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
@@ -79,12 +79,7 @@ function respond(url,options){
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
  const save=()=>smsState?saveSmsState(smsState):localStorage.setItem(storageKey,JSON.stringify(rows));
  const eq=key=>params.get(key)?.replace(/^eq\./,"");
- if(path==="sms_inbox"){
-  const pending=(smsState?.messages||[]).filter(row=>row.status==="novo"||row.status==="contactado")
-   .sort((a,b)=>a.received_at.localeCompare(b.received_at)||a.id.localeCompare(b.id));
-  const offset=Number(params.get("offset"));
-  return reply(pending.slice(offset,offset+Number(params.get("limit")||1000)));
- }
+ if(path==="sms_inbox")return reply(readSmsPage(smsState?.messages||[],params));
  if(path==="decide_shop_sms"&&smsState)return decideSms(smsState,body,reply);
  if(path==="undo_shop_sms"&&smsState)return undoSms(smsState,body,reply);
  if(path==="counter_contacts"){
@@ -94,6 +89,12 @@ function respond(url,options){
  }
  if(path==="orders"){
   if(params.getAll("business_date").some(filter=>filter.startsWith("gte.")))return reply(readReportPage(rows,params));
+  const ids=params.get("id")?.match(/^in\.\(([^)]*)\)$/);
+  if(ids){
+   const requested=new Set(ids[1].split(","));
+   return reply(rows.filter(row=>!row.trashed_at&&requested.has(row.id))
+    .map(({id,business_date,sms_inbox_id})=>({id,business_date,sms_inbox_id})));
+  }
   let found=rows.filter(o=>!o.trashed_at&&["business_date","id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
   if(params.has("order"))found.sort((a,b)=>b.business_date.localeCompare(a.business_date)||b.ref.localeCompare(a.ref));
   const offset=Number(params.get("offset"));

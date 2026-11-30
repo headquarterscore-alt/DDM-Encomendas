@@ -1,6 +1,7 @@
 import {counterSheets,sheetImage} from './folha.js';
 import {orderDelivery} from './envio.js';
 import {showProductReport} from './consulta-pedidos.js';
+import {showSmsReceipts} from './rececao-sms.js';
 import {preparationText,readFishNotes} from './preparacao.js';
 import {readPendingSms,smsCard,smsPreparationPending,smsScheduleLabel} from './sms.js';
 import {splitSmsPreparation} from './linhas-sms.js';
@@ -244,6 +245,7 @@ function route(){
  }else{focusMode=false;}
  filter="all";
  document.body.classList.toggle("focus",focusMode);if(dialog.open)dialog.close();render();sync();if(page==="cliente")startOrder();
+ if(page==="historico"&&param==="sms")openSmsHistory();
 }
 function selectStation(s){
  if(!Object.hasOwn(stations,s))return;if(s!==station){clearUndo();lastAcceptedSms=null;}station=s;try{localStorage.setItem("ddm-posto",s)}catch{}
@@ -526,7 +528,7 @@ function boardContent(pending=pendingCards()){
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
  const items=orders.filter(o=>listState==="all"||listState===stateKey(o)).sort(byTime);
- const actions=`<div class="history-tools">${button("users","Clientes e restaurantes","counter-history")}${button("chart","Mais pedidos","product-report")}</div>`;
+ const actions=`<div class="history-tools">${button("users","Clientes e restaurantes","counter-history")}${button("chart","Mais pedidos","product-report")}${button("list","SMS recebidos","sms-receipts")}</div>`;
  return `${actions}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${o.sms?"SMS":esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
 }
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
@@ -639,6 +641,30 @@ function confirmHistory(o,action){
  renderSync();
 }
 function openDetail(id){detailId=id;openDialog("detail");drawDetail();}
+function openSmsHistory(){
+ openDialog("sms-receipts");
+ panel.innerHTML=modalHead("Histórico","SMS recebidos")+'<div class="modal-body sms-receipts"></div>';
+ showSmsReceipts({body:panel.querySelector(".sms-receipts"),dialog,rest,esc,openOrder:openSmsOrder,
+  checkService:smsPreview?undefined:checkSmsService});
+}
+async function openSmsOrder(receipt,isCurrent){
+ const order=await readVisibleOrder(receipt.id);
+ if(!isCurrent()||!order||order.sms!==receipt.sms_inbox_id)return false;
+ // A encomenda pode ser para outro dia e ter saído do filtro do Histórico.
+ serial++;fetchDay=null;listState="all";
+ if(day!==order.day){day=order.day;orders=[];loaded=false;}
+ history.replaceState(null,"","#historico");
+ updateOrder(order);render();openDetail(order.id);void sync();
+ return true;
+}
+async function checkSmsService(){
+ const response=await fetch("/api/sms",{method:"HEAD",cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(8000)});
+ if(response.headers.get("X-DDM-SMS-Check")==="configuration"){
+  if(response.status===204)return "A entrada de SMS está configurada para este endereço.";
+  if(response.status===503)return "Falta configurar a entrada de SMS para este endereço.";
+ }
+ throw Error("Não foi possível verificar a configuração da entrada de SMS.");
+}
 function detailLine(o,item,s,ready){
  const name=label(item);
  const repeat=page==="historico"&&canRepeatItem(o,item)
@@ -1179,6 +1205,9 @@ document.addEventListener("click",async e=>{
  const act=b.dataset.act;
  if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open();
  if(act==="counter-history")counter.directory();
+ if(act==="sms-receipts"&&page==="historico"&&teamSession){
+  history.replaceState(null,"","#historico/sms");openSmsHistory();
+ }
  if(act==="product-report"&&page==="historico"&&teamSession){
   openDialog("product-report");
   panel.innerHTML=modalHead("Histórico","Produtos mais pedidos")+'<div class="modal-body report"></div>';
@@ -1189,7 +1218,10 @@ document.addEventListener("click",async e=>{
  if(act==="focus"){focusMode=!focusMode;try{localStorage.setItem("ddm-modo-posto",String(focusMode))}catch{}document.body.classList.toggle("focus",focusMode);render();try{if(focusMode&&!document.fullscreenElement)await document.documentElement.requestFullscreen();else if(!focusMode&&document.fullscreenElement)await document.exitFullscreen();}catch{}}
 });
 dialog.addEventListener("cancel",e=>{if(busy||counter.isSaving())e.preventDefault();});
-dialog.addEventListener("close",()=>{if(!dialog.open){detailId=null;dialogMode="";trashTarget=null;}});
+dialog.addEventListener("close",()=>{if(!dialog.open){
+ if(dialogMode==="sms-receipts"&&teamSession&&location.hash==="#historico/sms")history.replaceState(null,"","#historico");
+ detailId=null;dialogMode="";trashTarget=null;
+}});
 // O modo posto mantém-se mesmo quando o navegador sai do ecrã inteiro.
 window.addEventListener("hashchange",route);window.addEventListener("online",sync);
 window.addEventListener("offline",()=>{++serial;synced=false;networkProblem=true;renderSync();});
