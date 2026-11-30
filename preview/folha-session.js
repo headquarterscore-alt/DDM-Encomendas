@@ -1,6 +1,6 @@
 import {acceptSample,catalogDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
 import {putPending} from '../src/outbox.js';
-import {smsUserId,smsDemo,smsKey,addPreviewSms} from './sms-store.js';
+import {smsUserId,smsDemo,openSmsDemo,addPreviewSms} from './sms-store.js';
 
 const key=offlineTrashDemo?"ddm-preview-caixote-incoming-v1":catalogDemo?`ddm-preview-${catalogDemo}-incoming-v1`:"ddm-preview-incoming-v1";
 const userId=smsDemo?smsUserId:offlineTrashDemo?"local-preview-caixote-offline":catalogDemo?`local-preview-${catalogDemo}`:"local-counter-preview";
@@ -130,7 +130,7 @@ export function teamAuth(_base,_publicKey,onChange){
   if(testingConnection)addConnectionControl(banner);
   onChange({access_token:"local-preview",user:{id:userId}});
  };
- if(smsDemo)Promise.resolve(editPreview(()=>{if(!localStorage.getItem(smsKey))addPreviewSms();})).then(start);
+ if(smsDemo)Promise.resolve(editPreview(openSmsDemo)).then(start);
  else if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
  else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
  else if(catalogDemo==="top")Promise.resolve(editPreview(()=>openReportDemo(dayInLisbon()))).then(start);

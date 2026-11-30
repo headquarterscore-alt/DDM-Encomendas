@@ -199,6 +199,7 @@ module.exports=async function testQuick(browser,url,base){
   console.log('PASS: folha manuscrita, rascunho, nome desenhado, restaurante habitual, hora opcional e histórico');
 
   await testRepeat(p,url,rows,submitted,firstSheet.id);
+  await testRepeatOrder(p,url,rows,submitted);
 
   // O separador Cliente continua a abrir o questionário de 6 passos.
   await p.goto(url+'/#cliente');
@@ -277,6 +278,10 @@ async function testRepeat(p,url,rows,submitted,sheetId){
  await p.getByLabel('Dia das encomendas').fill(nextDate);
  await detail(newOrder.id).waitFor();
  assert.equal(await detail(original.id).count(),0);
+ await detail(newOrder.id).click();
+ assert.equal(await button('Repetir encomenda').count(),0);
+ assert.ok(await button('Repetir Robalo').isVisible());
+ await button('Fechar').click();
  await p.getByLabel('Dia das encomendas').fill(original.business_date);
  await detail(original.id).waitFor();
  assert.equal(await detail(newOrder.id).count(),0);
@@ -291,4 +296,86 @@ async function testRepeat(p,url,rows,submitted,sheetId){
  assert.equal(await button('Filetes').count(),0);
  await button('Fechar').click();
  console.log('PASS: repetir um artigo no histórico, retomar ou substituir rascunhos, criar seis robalos para outro dia e manter a encomenda de quatro');
+}
+
+async function testRepeatOrder(page,url,rows,submitted){
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const detail=id=>page.locator('.table-row[data-detail="'+id+'"]');
+ const source=rows.find(row=>row.id==='rapida-1');
+ const yesterday=new Date(source.business_date+'T12:00:00Z');
+ yesterday.setUTCDate(yesterday.getUTCDate()-1);
+ source.business_date=yesterday.toISOString().slice(0,10);
+ source.order_items[0].quantity=3;
+ source.order_items[0].notes='4 peças · cerca de 0,75 kg por peça\nPara forno\nEmbalar em separado';
+ source.order_items[1].notes='Com casca';
+ const snapshot=structuredClone(source),count=submitted.length;
+ const boat=rows.find(row=>row.id==='rapida-2').order_items[0];
+ const mixed={...structuredClone(source),id:'misto',order_items:[...source.order_items,{...boat,position:2}],
+  station_tasks:[...source.station_tasks,{station:'barcas',status:'pronta',version:1}]};
+ const withPreferences={...structuredClone(source),id:'com-preferencias',shellfish_avoid:['Camarão']};
+ rows.push(mixed,withPreferences);
+ await page.reload();
+ await page.getByLabel('Dia das encomendas').fill(source.business_date);
+ for(const id of [mixed.id,withPreferences.id]){
+  await detail(id).click();
+  assert.equal(await button('Repetir encomenda').count(),0,'uma cópia incompleta não pode ser apresentada como encomenda inteira');
+  assert.ok(await button('Repetir Robalo').isVisible());
+  await button('Fechar').click();
+ }
+
+ // O teste anterior terminou com dois quilos de gamba ainda em edição.
+ await detail(source.id).click();
+ await button('Repetir encomenda').click();
+ await button('Retomar rascunho').click();
+ assert.equal(await page.getByLabel('Quantidade (kg)').inputValue(),'2');
+ await button('Fechar').click();
+ await detail(source.id).click();
+ await button('Repetir encomenda').click();
+ await button('Substituir e repetir').click();
+ const summary=page.locator('#qOrderForm .summary');
+ const summaryText=await summary.innerText();
+ for(const part of ['Robalo','4 peças','0,75 kg','Gamba da costa','2 kg'])assert.ok(summaryText.includes(part),part);
+ assert.equal(await page.getByLabel('Notas de preparação (opcional)').inputValue(),source.notes);
+ await button('Editar artigos').click();
+ const items=page.locator('.cart-row');
+ assert.deepEqual((await items.locator('strong').allTextContents()).map(name=>name.trim()),['Robalo','Gamba da costa']);
+ assert.match(await items.nth(0).innerText(),/4 peças/);
+ assert.match(await items.nth(1).innerText(),/2 kg/);
+ await items.nth(1).getByRole('button',{name:'Editar'}).click();
+ await page.getByLabel('Quantidade (kg)').fill('3.5');
+ await button('Guardar artigo').click();
+ await button('Continuar').click();
+ assert.equal(await page.getByLabel('Nome do cliente ou restaurante').inputValue(),source.customer_name);
+ assert.equal(await page.getByLabel('Telemóvel (opcional)').inputValue(),source.customer_phone);
+ assert.equal(await page.getByLabel('Morada de entrega').inputValue(),source.address);
+ assert.notEqual(await page.getByLabel('Dia',{exact:true}).inputValue(),source.business_date);
+ assert.equal(await page.getByLabel('Encomenda prioritária').isChecked(),false);
+ assert.equal(await page.getByLabel('Notas de preparação (opcional)').inputValue(),source.notes);
+ await page.getByLabel('Notas de preparação (opcional)').fill('Deixar na cozinha');
+ const oldDay=source.business_date;
+ const date=new Date(oldDay+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+2);
+ const newDay=date.toISOString().slice(0,10);
+ await page.getByLabel('Dia',{exact:true}).fill(newDay);
+ await page.getByLabel('Hora pretendida').fill('14:45');
+ assert.equal(submitted.length,count,'repetir e editar só preparam um rascunho');
+ await button('Confirmar encomenda').click();
+ await page.locator('.order-number').waitFor();
+ const copy=submitted.at(-1);
+ assert.equal(submitted.length,count+1);
+ assert.notEqual(copy.client_token,source.client_token);
+ assert.equal(copy.customer_type,source.customer_type);
+ assert.equal(copy.business_date,newDay);
+ assert.equal(copy.scheduled_time,'14:45');
+ assert.equal(copy.notes,'Deixar na cozinha');
+ const expected=source.order_items.map(({position,...item})=>item);
+ expected[1].quantity=3.5;
+ assert.deepEqual(copy.items,expected);
+ assert.deepEqual(source,snapshot);
+ await button('Concluir').click();
+ await page.goto(url+'/#historico');
+ await page.getByLabel('Dia das encomendas').fill(newDay);
+ const saved=rows.find(row=>row.client_token===copy.client_token);
+ await detail(saved.id).waitFor();
+ assert.equal(await detail(source.id).count(),0);
+ console.log('PASS: repetir a encomenda de peixe e marisco, editar a gamba, proteger o rascunho e manter o original');
 }
