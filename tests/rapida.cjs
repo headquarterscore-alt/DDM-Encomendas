@@ -53,11 +53,31 @@ module.exports=async function testQuick(browser,url,base){
   assert.equal(await button('À peça').getAttribute('aria-pressed'),'true');
   await p.getByLabel('Número de peixes').fill('4');
   await p.getByLabel('Peso aproximado por peixe (kg)').fill('1');
+  const fillets=button('Filetes'),oven=button('Para forno');
+  const cut=p.locator('[data-qf="i.cut"]'),note=p.locator('[data-qf="i.note"]');
+  const cutDetails=p.locator('details').filter({has:cut}).locator('summary');
+  await oven.click();await fillets.click();
+  assert.equal(await cut.inputValue(),'Em filetes');
+  await cutDetails.click();
+  await cut.selectOption('Em postas');
+  await note.fill('Embalar em separado');
+  assert.equal(await fillets.getAttribute('aria-pressed'),'false');
+  assert.equal(await oven.getAttribute('aria-pressed'),'true');
   // Um artigo ainda em edição também tem de sobreviver ao reload.
   await p.reload();await plus.click();await click('Usar catálogo');
   assert.equal(await p.getByLabel('Número de peixes').inputValue(),'4');
+  assert.equal(await cut.inputValue(),'Em postas');
+  assert.equal(await oven.getAttribute('aria-pressed'),'true');
+  assert.equal(await note.inputValue(),'Embalar em separado');
   await click('Adicionar à encomenda');
+  await click('Editar');
+  await fillets.click();
+  await oven.click();
+  assert.equal(await oven.getAttribute('aria-pressed'),'false');
+  assert.equal(await fillets.getAttribute('aria-pressed'),'true');
+  await oven.click();await click('Guardar artigo');
   await click('Gamba da costa');
+  assert.equal(await fillets.count(),0);assert.equal(await oven.count(),0);
   await p.getByLabel('Quantidade (kg)').fill('2');
   await click('Continuar');
   await p.getByLabel('Nome do cliente ou restaurante').fill('TESTE RAPIDA');
@@ -87,7 +107,11 @@ module.exports=async function testQuick(browser,url,base){
   assert.equal(first.items.length,2);
   assert.equal(first.items[0].product,'Robalo');assert.equal(first.items[0].quantity,4);
   assert.equal(first.items[0].unit,'kg');assert.match(first.items[0].notes,/4 peças.*1 kg por peça/);
+  assert.equal(first.items[0].cut,'em filetes');
+  assert.ok(first.items[0].notes.split('\n').includes('Para forno'));
+  assert.ok(first.items[0].notes.split('\n').includes('Embalar em separado'));
   assert.equal(first.items[1].product,'Gamba da costa');assert.equal(first.items[1].quantity,2);
+  assert.equal(first.items[1].cut,null);assert.equal(first.items[1].notes,'');
   assert.equal(first.items[1].unit,'kg');assert.equal(first.client_token,saved.quick.requestKey);
   assert.equal(await p.evaluate(()=>Object.keys(localStorage).some(k=>k.endsWith('-Rapida'))),false);
   // Formato antigo da RPC: nenhum campo do questionário.
@@ -95,6 +119,16 @@ module.exports=async function testQuick(browser,url,base){
    assert.equal(Object.hasOwn(first,key),false,key+' não devia ser enviado');
   assert.ok(first.client_token);
   await click('Concluir');
+  const lines=p.locator('[data-order="rapida-1"] .ticket-product');
+  const fishLine=lines.filter({hasText:'Robalo'}),prawnLine=lines.filter({hasText:'Gamba da costa'});
+  await fishLine.waitFor();
+  const fishText=await fishLine.innerText(),prawnText=await prawnLine.innerText();
+  assert.match(fishText,/4 peças/);
+  for(const instruction of ['1 kg por peça','filetes','Para forno','Embalar em separado']){
+   assert.equal(fishText.match(new RegExp(instruction,'gi'))?.length,1,instruction);
+  }
+  assert.match(prawnText,/2\s*kg/);
+  assert.doesNotMatch(prawnText,/peças|por peça|filetes|para forno|embalar/i);
 
   // Segunda encomenda, de entrega, com telemóvel estrangeiro e uma barca.
   await plus.click();await click('Usar catálogo');

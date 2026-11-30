@@ -1,3 +1,13 @@
+.quick-prep { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 10px 0; }
+.quick-prep button {
+  --prep-color: #15566b;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 0; min-height: 56px; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: white; color: var(--prep-color); font-size: 16px; font-weight: 650;
+}
+.quick-prep [data-qprep="oven"] { --prep-color: #924416; }
+.quick-prep button[aria-pressed="true"] { color: white; background: var(--prep-color); border-color: var(--prep-color); }
+
 /* Order sheets use the available phone screen, including when the keyboard is open. */
 @media (max-width: 690px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
   #dialog[open] {
