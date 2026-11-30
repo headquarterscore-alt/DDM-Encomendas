@@ -1,5 +1,6 @@
 import {shiftDay} from "./datas.js";
 import {suggestedSmsSchedule} from "./hora-sms.js";
+import {suggestedSmsStation} from "./posto-sms.js";
 
 const fields = "id,sender_phone,restaurant_name,body,received_at,status,decision_round";
 const receivedDate = new Intl.DateTimeFormat("pt-PT", {
@@ -32,6 +33,8 @@ export function smsScheduleLabel(day,time,today) {
 export function smsCard(message, choice, station, today, esc) {
  const contacted = message.status === "contactado";
  const options = [["bancada", "Peixe-Marisco"], ["barcas", "Barcas"], ["ambos", "Dois postos"]];
+ const suggestedStation=choice?.station?null:suggestedSmsStation(message.body);
+ const destination=choice?.station||suggestedStation||station;
  const manual=choice?.day!==undefined;
  const suggested=manual?null:suggestedSmsSchedule(message,today);
  const day=(manual?choice.day:suggested?.day)||today;
@@ -42,7 +45,7 @@ export function smsCard(message, choice, station, today, esc) {
   <small>Recebido a ${esc(receivedDate.format(new Date(message.received_at)))}</small>
   <p class="sms-text">${esc(message.body)}</p>
   ${contacted && phone ? `<p class="sms-phone">${esc(phone)}</p>` : ""}
-  <label>Preparar em <select data-sms-station>${options.map(([key, title]) => `<option value="${key}"${key === (choice?.station || station) ? " selected" : ""}>${title}</option>`).join("")}</select></label>
+  <label><span data-sms-station-label>${suggestedStation?"Posto sugerido":"Preparar em"}</span> <select data-sms-station>${options.map(([key, title]) => `<option value="${key}"${key === destination ? " selected" : ""}>${title}</option>`).join("")}</select></label>
   <details class="sms-schedule"${choice?.open ? " open" : ""}><summary><span>${esc(smsScheduleLabel(day,time,today))}</span>${suggested?' <small>Do SMS</small>':""}</summary>
    <div><label>Dia<input type="date" data-sms-day value="${esc(day)}" min="${today}"></label>
    <label>Hora<input type="time" data-sms-time value="${esc(time)}"></label></div>
