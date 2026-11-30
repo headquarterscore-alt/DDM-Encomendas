@@ -14,7 +14,7 @@ const samples={
  sms:[defaultSample],
  horario:[defaultSample,{...casaDaRia,body:"Boa tarde, queria 2 kg de gamba da costa. Depois combinamos a hora de levantamento."}],
  posto:[
-  {...marAzul,body:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada e uma barca média."},
+  {...marAzul,body:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada, amanhados, e uma barca média com gamba e mexilhão."},
   {...casaDaRia,body:"Queria uma barca média com gamba e mexilhão."},
   {...marAzul,body:"Queria 4 robalos para hoje às 18h."},
   {...casaDaRia,body:"Queria o habitual, por favor."}

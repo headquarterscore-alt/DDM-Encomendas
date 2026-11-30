@@ -3,6 +3,7 @@ import {orderDelivery} from './envio.js';
 import {showProductReport} from './consulta-pedidos.js';
 import {preparationText,readFishNotes} from './preparacao.js';
 import {readPendingSms,smsCard,smsPreparationPending,smsScheduleLabel} from './sms.js';
+import {splitSmsPreparation} from './linhas-sms.js';
 import {lisbonDay,shiftDay} from './datas.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
@@ -404,13 +405,21 @@ function counterProduct(item){
   ${item.note?`<p class="product-note">${esc(item.note)}</p>`:""}
  </div>`;
 }
-function orderCard(o,n){
+function smsTicketText(order,originalOpen){
+ const mixed=Object.hasOwn(order.tasks,"bancada")&&Object.hasOwn(order.tasks,"barcas");
+ const excerpt=mixed&&splitSmsPreparation(order.note)?.[station];
+ const original=`<p class="sms-text">${esc(order.note)}</p>`;
+ if(!excerpt)return original;
+ return `<p class="sms-text sms-excerpt">${esc(excerpt)}</p>
+ <details class="sms-original"${originalOpen?" open":""}><summary><span class="when-closed">Ver SMS original</span><span class="when-open">Ocultar SMS original</span></summary>${original}</details>`;
+}
+function orderCard(o,n,originalOpen){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
  return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
  ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
- <div class="ticket-products">${o.sms?`<p class="sms-text">${esc(o.note)}</p>`:o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
+ <div class="ticket-products">${o.sms?smsTicketText(o,originalOpen):o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
  ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
  ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
  ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${o.smsUndoAvailable?smsUndoButton(o):""}</div>`:""}
@@ -494,6 +503,7 @@ function pendingCards(){
  return day===today?[...inbox.map(message=>smsCard(message,smsChoices.get(message.id),station,today,esc)),...local]:local;
 }
 function boardContent(pending=pendingCards()){
+ const openOriginals=new Set(Array.from(main.querySelectorAll(`.${station}-ticket .sms-original[open]`),el=>el.closest("[data-order]").dataset.order));
  const shown=orders.filter(o=>!o.cancelled && (!o.handed||canUndo(o)) && o.tasks[station]!==undefined).sort(byTime);
  const lanes=preparationStates.map(n=>{
   const title=states[n];
@@ -502,7 +512,7 @@ function boardContent(pending=pendingCards()){
   let message="Sem encomendas";
   if(!loaded)message=networkProblem?"Sem ligação. Verifica a ligação à internet.":"A ligar ao posto…";
   if(excluded)message="Fora do filtro";
-  const cards=row.map(o=>orderCard(o,n));
+  const cards=row.map(o=>orderCard(o,n,openOriginals.has(o.id)));
   if(n===0&&!excluded)cards.unshift(...pending);
   return `<section class="lane ${cls[n]}${excluded?" filtered-out":""}">
    <div class="lane-head"><div><span class="state-dot"></span><h3>${title}</h3></div><span class="lane-count">${cards.length}</span></div>
