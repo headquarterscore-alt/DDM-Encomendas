@@ -31,7 +31,8 @@ module.exports=async function testQuick(browser,url,base){
   }
   const id=path.searchParams.get('id')?.slice(3);
   const contact=path.searchParams.get('counter_contact_id')?.slice(3);
-  return route.fulfill({json:id?rows.filter(o=>o.id===id):contact?rows.filter(o=>o.counter_contact_id===contact):rows});
+  const day=path.searchParams.get('business_date')?.slice(3);
+  return route.fulfill({json:rows.filter(o=>(!id||o.id===id)&&(!contact||o.counter_contact_id===contact)&&(!day||o.business_date===day))});
  });
  const p=await context.newPage(),button=name=>p.getByRole('button',{name,exact:true}),click=name=>button(name).click();
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date());
@@ -81,6 +82,7 @@ module.exports=async function testQuick(browser,url,base){
   await p.getByLabel('Quantidade (kg)').fill('2');
   await click('Continuar');
   await p.getByLabel('Nome do cliente ou restaurante').fill('TESTE RAPIDA');
+  await p.locator('[data-qf="o.type"]').selectOption('restaurante');
   await p.getByLabel('Dia',{exact:true}).fill(today);
   await p.getByLabel('Hora pretendida').fill('23:59');
   await p.getByLabel('Encomenda prioritária').check();
@@ -196,6 +198,8 @@ module.exports=async function testQuick(browser,url,base){
   await click('Fechar');
   console.log('PASS: folha manuscrita, rascunho, nome desenhado, restaurante habitual, hora opcional e histórico');
 
+  await testRepeat(p,url,rows,submitted,firstSheet.id);
+
   // O separador Cliente continua a abrir o questionário de 6 passos.
   await p.goto(url+'/#cliente');
   await p.getByRole('slider').waitFor();
@@ -203,3 +207,88 @@ module.exports=async function testQuick(browser,url,base){
   console.log('PASS: Nova encomenda em Peixe-Marisco, artigos habituais, catálogo, rascunho, entrega e telemóvel estrangeiro');
  }finally{await context.close();}
 };
+
+async function testRepeat(p,url,rows,submitted,sheetId){
+ const button=name=>p.getByRole('button',{name,exact:true});
+ const detail=id=>p.locator('.table-row[data-detail="'+id+'"]');
+ const original=rows.find(o=>o.id==='rapida-1');
+ original.status='entregue';
+ original.station_tasks.forEach(task=>{task.status='pronta';});
+ Object.assign(original,{fulfilment:'entrega',address:'Entrada da cozinha',customer_phone:'+351910000000',notes:'Telefonar ao chegar'});
+ const originalSnapshot=structuredClone(original);
+ const followingDay=new Date(original.business_date+'T12:00:00Z');
+ followingDay.setUTCDate(followingDay.getUTCDate()+1);
+ const nextDate=followingDay.toISOString().slice(0,10);
+ await p.reload();
+ // Campos sem artigos de catálogo próprios não podem repetir a folha ou a barca como «peixe».
+ for(const id of [sheetId,'rapida-2']){
+  await detail(id).click();
+  assert.equal(await p.getByRole('button',{name:/^Repetir /}).count(),0);
+  await button('Fechar').click();
+ }
+ await detail(original.id).click();
+ assert.ok(await button('Repetir Gamba da costa').isVisible());
+ await button('Repetir Robalo').click();
+ const count=p.getByLabel('Número de peixes');
+ assert.equal(await count.inputValue(),'4');
+ assert.equal(await p.getByLabel('Peso aproximado por peixe (kg)').inputValue(),'1');
+ assert.equal(await button('Filetes').getAttribute('aria-pressed'),'true');
+ assert.equal(await button('Para forno').getAttribute('aria-pressed'),'true');
+ await count.fill('5');
+
+ // Uma segunda escolha no histórico deve respeitar o artigo já em edição, mesmo após reabrir.
+ await p.reload();
+ await detail(original.id).click();
+ await button('Repetir Gamba da costa').click();
+ await button('Retomar rascunho').click();
+ assert.equal(await count.inputValue(),'5');
+ await count.fill('6');
+ await button('Continuar').click();
+ assert.equal(await p.getByLabel('Nome do cliente ou restaurante').inputValue(),original.customer_name);
+ assert.equal(await p.locator('[data-qf="o.type"]').inputValue(),'restaurante');
+ assert.equal(await p.getByLabel('Telemóvel (opcional)').inputValue(),original.customer_phone);
+ assert.equal(await p.getByLabel('Morada de entrega').inputValue(),original.address);
+ assert.equal(await p.getByLabel('Encomenda prioritária').isChecked(),false);
+ await p.getByLabel('Dia',{exact:true}).fill(nextDate);
+ await p.getByLabel('Hora pretendida').fill('12:30');
+ await button('Confirmar encomenda').click();
+ await p.locator('.order-number').waitFor();
+ const repeated=submitted.at(-1);
+ assert.notEqual(repeated.client_token,original.client_token);
+ assert.equal(repeated.customer_name,original.customer_name);
+ assert.equal(repeated.customer_type,'restaurante');
+ assert.equal(repeated.business_date,nextDate);
+ assert.equal(repeated.scheduled_time,'12:30');
+ assert.equal(repeated.notes,'');
+ assert.equal(repeated.fulfilment,'entrega');
+ assert.equal(repeated.items.length,1);
+ const [item]=repeated.items;
+ assert.equal(item.product,'Robalo');
+ assert.equal(item.unit,'kg');
+ assert.equal(item.quantity,6);
+ assert.equal(item.cut,'em filetes');
+ assert.deepEqual(item.notes.split('\n'),['6 peças · cerca de 1 kg por peça','Para forno','Embalar em separado']);
+ assert.deepEqual(original,originalSnapshot);
+ await button('Concluir').click();
+
+ // Cada dia mostra a sua encomenda no histórico.
+ const newOrder=rows.find(o=>o.client_token===repeated.client_token);
+ await p.goto(url+'/#historico');
+ await p.getByLabel('Dia das encomendas').fill(nextDate);
+ await detail(newOrder.id).waitFor();
+ assert.equal(await detail(original.id).count(),0);
+ await p.getByLabel('Dia das encomendas').fill(original.business_date);
+ await detail(original.id).waitFor();
+ assert.equal(await detail(newOrder.id).count(),0);
+ await detail(original.id).click();
+ await button('Repetir Robalo').click();
+ await count.fill('7');
+ await button('Fechar').click();
+ await detail(original.id).click();
+ await button('Repetir Gamba da costa').click();
+ await button('Substituir e repetir').click();
+ assert.equal(await p.getByLabel('Quantidade (kg)').inputValue(),'2');
+ assert.equal(await button('Filetes').count(),0);
+ await button('Fechar').click();
+ console.log('PASS: repetir um artigo no histórico, retomar ou substituir rascunhos, criar seis robalos para outro dia e manter a encomenda de quatro');
+}
