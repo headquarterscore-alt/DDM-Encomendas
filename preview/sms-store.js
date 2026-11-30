@@ -2,9 +2,9 @@
 import {smsPreparationPending} from "../src/sms.js";
 
 const query=new URLSearchParams(location.search);
-const scenario=["posto","horario","sms"].find(key=>query.get(key)==="teste");
+const scenario=["rececao","posto","horario","sms"].find(key=>query.get(key)==="teste");
 export const smsDemo=Boolean(scenario);
-export const smsKey=scenario==="posto"?"ddm-preview-posto-sms-v1":scenario==="horario"?"ddm-preview-horario-v1":"ddm-preview-sms-v1";
+export const smsKey=({rececao:"ddm-preview-rececao-sms-v1",posto:"ddm-preview-posto-sms-v1",horario:"ddm-preview-horario-v1"})[scenario]||"ddm-preview-sms-v1";
 export const smsUserId=scenario==="sms"||!scenario?"local-sms-preview":`local-preview-${scenario}`;
 
 const marAzul={sender_phone:"+447700900123",restaurant_name:"Mar Azul"};
@@ -12,6 +12,10 @@ const casaDaRia={sender_phone:"+447700900124",restaurant_name:"Casa da Ria"};
 const defaultSample={...marAzul,body:"Boa tarde! Para amanhã às 18h, queria 4 robalos de 1 kg cada, amanhados."};
 const samples={
  sms:[defaultSample],
+ rececao:[
+  {...marAzul,body:"Boa tarde, queria dois linguados para grelhar às 19h."},
+  {...casaDaRia,body:"Para amanhã, queria uma barca pequena com camarão e sapateira."}
+ ],
  horario:[defaultSample,{...casaDaRia,body:"Boa tarde, queria 2 kg de gamba da costa. Depois combinamos a hora de levantamento."}],
  posto:[
   {...marAzul,body:"Boa tarde! Para hoje às 18h, queria 4 robalos de 1 kg cada, amanhados, e uma barca média com gamba e mexilhão."},
@@ -29,13 +33,48 @@ export function readSmsState(){
 export function saveSmsState(state){
  localStorage.setItem(smsKey,JSON.stringify(state));
 }
+function sampleMessage(sample,receivedAt=Date.now()){
+ const id=crypto.randomUUID();
+ return {id,message_id:"simulado-"+id,...sample,received_at:new Date(receivedAt).toISOString(),
+  status:"novo",order_id:null,accepted_station:null,decision_round:0};
+}
 export function addPreviewSms(){
- const state=readSmsState(),id=crypto.randomUUID();
+ const state=readSmsState();
  const examples=samples[scenario||"sms"];
  const sample=examples[state.messages.length%examples.length];
- state.messages.unshift({id,message_id:"simulado-"+id,...sample,
-  received_at:new Date().toISOString(),status:"novo",order_id:null,accepted_station:null,decision_round:0});
+ state.messages.unshift(sampleMessage(sample));
  saveSmsState(state);
+}
+export function openSmsDemo(){
+ if(localStorage.getItem(smsKey))return;
+ if(scenario!=="rececao"){addPreviewSms();return;}
+ const now=Date.now();
+ const state={orders:[],messages:[
+  sampleMessage({...marAzul,body:"Boa tarde! Queria 3 kg de gamba da costa para amanhã."},now-60000),
+  sampleMessage({...casaDaRia,body:"Queria uma barca média para sábado. Podem confirmar a hora?"},now-6*60000),
+  sampleMessage({...marAzul,body:"Para hoje às 18h, queria 4 robalos de 1 kg cada, amanhados, e uma barca média com gamba e mexilhão."},now-18*60000),
+  sampleMessage({...casaDaRia,body:"Ainda conseguem arranjar uma lagosta para o almoço de hoje?"},now-55*60000)
+ ]};
+ state.messages[1].status="contactado";
+ state.messages[3].status="recusado";
+ // A decisão de exemplo cria e guarda a mesma encomenda que o botão Aceitar.
+ decideSms(state,{p_id:state.messages[2].id,p_action:"aceitar",p_station:"ambos",p_time:"18:00"},Response.json);
+}
+
+export function readSmsPage(messages,params){
+ const pending=params.get("status")==="in.(novo,contactado)";
+ let rows=pending?messages.filter(row=>row.status==="novo"||row.status==="contactado"):[...messages];
+ const cursor=params.get("or")?.match(/received_at\.lt\."([^"]+)".*id\.lt\.([\w-]+)\)\)$/);
+ if(cursor){
+  const until=Date.parse(cursor[1]);
+  rows=rows.filter(row=>Date.parse(row.received_at)<until||(Date.parse(row.received_at)===until&&row.id<cursor[2]));
+ }
+ const direction=params.get("order")?.startsWith("received_at.desc")?-1:1;
+ rows.sort((a,b)=>direction*(Date.parse(a.received_at)-Date.parse(b.received_at)||a.id.localeCompare(b.id)));
+ const offset=Number(params.get("offset"));
+ const fields=params.get("select")?.split(",");
+ const page=rows.slice(offset,offset+Number(params.get("limit")||1000));
+ return fields&&!fields.includes("*")?page.map(row=>Object.fromEntries(fields.map(field=>[field,row[field]]))):page;
 }
 
 function smsReceipt(message){

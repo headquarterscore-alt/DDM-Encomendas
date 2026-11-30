@@ -66,9 +66,13 @@ function parameters(message) {
 export async function handleRequest(request, env, forward = fetch) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/sms") return env.ASSETS.fetch(request);
-  if (request.method !== "POST") return reply(405, { Allow: "POST" });
+  if (request.method !== "POST" && request.method !== "HEAD") return reply(405, { Allow: "POST, HEAD" });
   if (url.protocol !== "https:" || url.search) return reply(400);
-  if (!env.DDM_SMS_TOKEN || !env.SUPABASE_SERVICE_ROLE_KEY || url.host !== env.DDM_SMS_HOST) return reply(503);
+  const configured = env.DDM_SMS_TOKEN && env.SUPABASE_SERVICE_ROLE_KEY && url.host === env.DDM_SMS_HOST;
+  if (request.method === "HEAD") {
+    return reply(configured ? 204 : 503, { "X-DDM-SMS-Check": "configuration" });
+  }
+  if (!configured) return reply(503);
   if (!await authorized(request.headers.get("Authorization"), env.DDM_SMS_TOKEN)) {
     return reply(401, { "WWW-Authenticate": "Bearer" });
   }

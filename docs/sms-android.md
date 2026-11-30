@@ -48,6 +48,10 @@ Usar o modo de expressão **fx** nos campos com expressões. O bloco **Fork** en
 
 ## Ensaio antes de usar na loja
 
+Em **Histórico → SMS recebidos**, toca no restaurante para ler a mensagem original e ver a decisão da equipa. Nos SMS aceites, **Ver encomenda** abre o pedido correspondente, mesmo que a preparação seja para outro dia. **Atualizar** procura mensagens mais recentes. A indicação de configuração verifica se o serviço tem o domínio e as credenciais definidos. A chegada de um SMS do Android confirma o percurso até à fila.
+
+Na pré-visualização, `/experimentar?rececao=teste#historico/sms` abre quatro SMS fictícios guardados no navegador.
+
 No cartão, «Para amanhã às 18h, queria 4 robalos» sugere as 18h do dia seguinte à receção em Portugal continental. Tocar em **Aceitar** confirma o horário visível. Para o corrigir, tocar primeiro no horário. Se o texto deixar dúvidas, aparece **Hora a combinar**. O posto recebe a mensagem original.
 
 Em **Posto sugerido**, «4 robalos e uma barca média» indica **Dois postos**. «Uma barca média com gamba e mexilhão» indica **Barcas**, onde se prepara também o marisco dessa barca. A equipa pode mudar o destino no cartão antes de aceitar. Para mensagens como «Queria o habitual», **Preparar em** começa no posto aberto.

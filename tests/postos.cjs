@@ -246,6 +246,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
   if(!live)await require("./questionario.cjs")(browser,url,base);
   if(!live)await require("./rapida.cjs")(browser,url,base);
   if(!live)await require("./mais-pedidos.cjs")(browser,url,base);
+  if(!live)await require("./rececao-sms.cjs")(browser,url,base,existsSync(resolve(root,"dist/experimentar.html")));
   if(!live)await require("./offline.cjs")(browser,url,base);
   if(!live&&existsSync(resolve(root,"dist/experimentar.html"))){
    await require("./recebidos.cjs")(browser,url);

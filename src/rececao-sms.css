@@ -1,0 +1,40 @@
+.sms-receipts .btn { min-height: 56px; white-space: normal; }
+.sms-receipts [hidden] { display: none; }
+.receipts-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.receipt-service { flex: 1; margin: 0; font-size: 14px; color: var(--muted); }
+.receipt-service:empty { display: none; }
+.receipts-status:not(:empty) { margin: 12px 0; color: var(--muted); }
+.receipts-status:empty { margin: 0; }
+.receipts-list { margin-block: 10px; }
+.receipt-message { border-bottom: 1px solid var(--line); }
+.receipt-message summary {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) auto 10px;
+ align-items: center;
+ gap: 10px;
+ min-height: 64px;
+ padding: 10px 4px;
+ list-style: none;
+ cursor: pointer;
+}
+.receipt-message summary::-webkit-details-marker { display: none; }
+.receipt-message summary::after {
+ content: "";
+ width: 7px;
+ height: 7px;
+ border: solid var(--muted);
+ border-width: 0 2px 2px 0;
+ transform: rotate(45deg);
+}
+.receipt-message[open] summary::after { transform: rotate(225deg); }
+.receipt-sender { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.receipt-sender strong { font-size: 17px; }
+.receipt-sender time, .receipt-order-status { color: var(--muted); font-size: 14px; }
+.receipt-state { padding: 3px 8px; border-radius: 5px; font-size: 14px; font-weight: 650; }
+.receipt-state[data-state="novo"] { background: #e5f1f6; color: #1c5169; }
+.receipt-state[data-state="contactado"] { background: #fff0d9; color: #754813; }
+.receipt-state[data-state="aceite"] { background: #e3f3ea; color: #19573b; }
+.receipt-state[data-state="recusado"] { background: #fbe8e3; color: #893b32; }
+.receipt-content { padding: 0 4px 14px; }
+.receipt-content .sms-text { margin: 2px 0 10px; }
+.sms-receipts [data-receipts-more]:not([hidden]) { display: block; margin-inline: auto; }

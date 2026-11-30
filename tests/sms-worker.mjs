@@ -60,13 +60,28 @@ test("the modern server key goes only in apikey", async () => {
   assert.equal(apiHeaders.Authorization, undefined);
 });
 
+test("configuration check works without forwarding or reading any messages", async () => {
+  for (const [host, config, status] of [
+    [endpoint, env, 204],
+    [endpoint, { ...env, DDM_SMS_TOKEN: "" }, 503],
+    [endpoint, { ...env, SUPABASE_SERVICE_ROLE_KEY: "" }, 503],
+    ["https://preview.shop.example/api/sms", env, 503]
+  ]) {
+    const response = await handleRequest(new Request(host, { method: "HEAD" }), config, noForward);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-DDM-SMS-Check"), "configuration");
+    assert.equal(await response.text(), "");
+  }
+});
+
 test("the endpoint fails closed when a secret or the configured production host is missing", async () => {
   for (const key of ["DDM_SMS_HOST", "DDM_SMS_TOKEN", "SUPABASE_SERVICE_ROLE_KEY"]) {
     assert.equal((await handleRequest(request(), { ...env, [key]: "" }, noForward)).status, 503);
   }
   const previewRequest = new Request("https://preview.shop.example/api/sms", request());
   assert.equal((await handleRequest(previewRequest, env, noForward)).status, 503);
-  assert.equal((await handleRequest(new Request(endpoint), env, noForward)).headers.get("Allow"), "POST");
+  assert.equal((await handleRequest(new Request(endpoint), env, noForward)).headers.get("Allow"), "POST, HEAD");
   for (const method of ["GET", "PUT", "OPTIONS"]) {
     assert.equal((await handleRequest(new Request(endpoint, { method }), env, noForward)).status, 405);
   }
