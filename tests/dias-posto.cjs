@@ -26,16 +26,37 @@ module.exports = async function testQueueDays(browser,url,base) {
   await page.clock.setFixedTime(new Date('2024-03-31T00:30:00Z'));
   let today='2024-03-31',tomorrow='2024-04-01';
   const other='2024-04-03';
-  let delayNext=false;
+  const allDates=[...ordersForDay(today),...ordersForDay(tomorrow)];
+  for(const row of allDates.filter(row=>row.business_date===tomorrow))row.station_tasks[0].status='pronta';
+  let delayNext=false,manyBoats=false,nextPageRead=false;
   await context.route(base+'/**',async route=>{
    const endpoint=new URL(route.request().url());
    if(!endpoint.pathname.endsWith('/orders'))return route.fulfill({json:[]});
-   const day=endpoint.searchParams.get('business_date')?.slice(3);
+   const query=endpoint.searchParams;
+   const day=query.get('business_date')?.slice(3);
+   if(!day){
+    assert.equal(query.get('status'),'eq.ativa');
+    assert.equal(query.get('trashed_at'),'is.null');
+    assert.equal(query.get('order'),'id.asc');
+    const limit=Number(query.get('limit'));
+    assert.ok(limit>0);
+    const rows=[...allDates];
+    if(manyBoats){
+     // Place enough active boats between the two fish IDs to put tomorrow's fish on page two.
+     const boat=allDates.find(row=>row.id==='barcas-'+today);
+     for(let i=0;i<limit;i++)rows.push({...boat,id:'bancada-'+today+'-extra-'+String(i).padStart(3,'0')});
+    }
+    const cursor=query.get('id')?.slice(3);
+    if(cursor)nextPageRead=true;
+    rows.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    return route.fulfill({json:rows.filter(row=>!cursor||row.id>cursor).slice(0,limit)});
+   }
    if(delayNext && day===tomorrow){
     delayNext=false;
     await new Promise(resolve=>{release=resolve;});
    }
-   await route.fulfill({json:ordersForDay(day)});
+   const examples=allDates.filter(row=>row.business_date===day);
+   await route.fulfill({json:examples.length?examples:ordersForDay(day)});
   });
   const button=name=>page.getByRole('button',{name,exact:true});
   const calendar=page.getByLabel('Dia das encomendas',{exact:true});
@@ -45,25 +66,63 @@ module.exports = async function testQueueDays(browser,url,base) {
    assert.equal(await calendar.inputValue(),day);
    await page.getByRole('button',{name:'Hoje',exact:true,pressed:day===today}).waitFor();
    await page.getByRole('button',{name:'Amanhã',exact:true,pressed:day===tomorrow}).waitFor();
+   assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'false');
+  }
+  async function checkAllDays(station){
+   await page.getByRole('button',{name:'Todos os dias',exact:true,pressed:true}).waitFor();
+   for(const date of [today,tomorrow])await page.locator('[data-order="'+station+'-'+date+'"]').waitFor();
+   assert.equal(await page.locator('[data-order]').count(),2);
+   assert.equal(await calendar.inputValue(),'');
+   assert.equal(await button('Hoje').getAttribute('aria-pressed'),'false');
+   assert.equal(await button('Amanhã').getAttribute('aria-pressed'),'false');
   }
 
   await page.goto(url+'/#encomendas/bancada');
   await checkDay('bancada',today);
-  for(const control of [button('Hoje'),button('Amanhã')]){
+  for(const control of [button('Hoje'),button('Amanhã'),button('Todos os dias'),page.locator('label').filter({has:calendar})]){
    const box=await control.boundingBox();
-   assert.ok(box && box.height>=56 && box.x>=0 && box.x+box.width<=320.5,'atalho do dia acessível a 320 px');
+   assert.ok(box && box.height>=56 && box.x>=0 && box.x+box.width<=320.5,
+    'atalho do dia acessível a 320 px: '+control+' '+JSON.stringify(box));
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=320));
   await button('Amanhã').tap();await checkDay('bancada',tomorrow);
 
   const plus=button('Nova encomenda');
   const sheetDay=page.getByLabel('Dia de levantamento',{exact:true});
+  manyBoats=true;
+  await button('Todos os dias').tap();await checkAllDays('bancada');
+  assert.ok(nextPageRead,'a fila mostra encomendas além da primeira página');
+  manyBoats=false;
+  await button('Prontas').tap();
+  assert.deepEqual(await page.locator('[data-order]').evaluateAll(cards=>cards.map(card=>card.dataset.order)),['bancada-'+tomorrow]);
+  await button('Por preparar').tap();
+  assert.deepEqual(await page.locator('[data-order]').evaluateAll(cards=>cards.map(card=>card.dataset.order)),['bancada-'+today]);
+  await button('Todas').tap();
+  await plus.tap();
+  assert.equal(await sheetDay.inputValue(),today,'uma folha nova sem filtro de data começa hoje');
+  await button('Fechar').tap();
+  await page.reload();
+  await checkAllDays('bancada');
+  await page.locator('[data-station="barcas"]').tap();await checkAllDays('barcas');
+  await page.locator('[data-nav="historico"]').tap();
+  await page.getByRole('heading',{name:'Histórico',exact:true}).last().waitFor();
+  const historyDay=await calendar.inputValue();
+  await page.locator('[data-detail="bancada-'+historyDay+'"]').waitFor();
+  assert.equal(await button('Todos os dias').count(),0);
+  assert.equal(await page.locator('.table-row[data-detail]').count(),2,'histórico mostra apenas a data escolhida');
+  await page.locator('[data-nav="encomendas"]').tap();await checkAllDays('barcas');
+  await page.setViewportSize({width:1280,height:800});
+  const dateBox=await button('Todos os dias').boundingBox(),stateBox=await button('Por preparar').boundingBox();
+  assert.ok(Math.abs(dateBox.y-stateBox.y)<=2,'filtros de data e de preparação alinhados');
+  await page.setViewportSize({width:320,height:680});
+  await page.locator('[data-station="bancada"]').tap();
+  await calendar.fill(today);await checkDay('bancada',today);
+  await button('Amanhã').tap();await checkDay('bancada',tomorrow);
   await plus.tap();
   assert.equal(await sheetDay.inputValue(),tomorrow);
   await sheetDay.fill(other);
   await button('Fechar').tap();
-  await button('Hoje').tap();
-  await checkDay('bancada',today);
+  await button('Todos os dias').tap();await checkAllDays('bancada');
   await plus.tap();
   assert.equal(await sheetDay.inputValue(),other,'o rascunho conserva a sua data de levantamento');
   await button('Fechar').tap();
@@ -111,5 +170,5 @@ module.exports = async function testQueueDays(browser,url,base) {
   release?.();
   await context.close();
  }
- console.log('PASS: Hoje/Amanhã nos dois postos, calendário, 320 px, nova folha, rascunho, resposta atrasada e passagem da meia-noite em Lisboa');
+ console.log('PASS: filtros de dia e preparação, todos os dias em ambos os postos e após reabrir, paginação, Histórico, 320 px, 1280 px, folhas, rascunhos, respostas atrasadas e meia-noite em Lisboa');
 };

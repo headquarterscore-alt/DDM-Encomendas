@@ -4,7 +4,7 @@ O objetivo da loja é um pedido chegar a quem o prepara sem a equipa ter de o co
 
 ## Próximo ensaio na loja
 
-No fim do dia, a equipa precisa de ver o que há para preparar amanhã. O próximo ensaio é alternar entre **Hoje** e **Amanhã** com um toque em **Encomendas**, tanto em Peixe-Marisco como em Barcas. O calendário continua a dar acesso aos outros dias.
+Em **Encomendas**, escolher **Todos os dias** para ver tudo o que ainda está nos postos. O aparelho guarda a escolha. Ao lado dos filtros de preparação, **Hoje**, **Amanhã** e o calendário permitem consultar um dia específico.
 
 Para experimentar, abre **Amanhã** em Peixe-Marisco e toca no **+**. Uma folha nova já traz a data de amanhã. Se houver um rascunho, mantém o dia que escolheste para ele. Volta à fila e muda para **Barcas** para ver as barcas do mesmo dia.
 

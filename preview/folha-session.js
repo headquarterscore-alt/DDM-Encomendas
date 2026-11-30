@@ -76,7 +76,7 @@ export const simulatedOrders={
  smsDemo,
  cardsFor(day){
   if(smsDemo)return [];
-  return pendingOrders().filter(order=>order.day===day).map(order=>orderCard(order).outerHTML);
+  return pendingOrders().filter(order=>!day||order.day===day).map(order=>orderCard(order).outerHTML);
  },
  simulate(){
   return editPreview(()=>{

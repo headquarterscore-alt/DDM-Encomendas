@@ -2,9 +2,12 @@
 .account-group, .account-actions { display: contents; }
 #accountToggle { display: none; }
 
-.queuehead.queue-by-day { flex-wrap: wrap; }
+.queue-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-bottom: 16px; }
+.queue-filterbar .queue-filters { margin: 0; }
 .queue-days { display: flex; align-items: center; gap: 6px; }
 .queue-days .btn, .queue-days .date-pick { min-width: 56px; min-height: 56px; }
+.queue-days .date-pick { border: 0; box-shadow: inset 0 0 0 1px var(--line); }
+.queue-days .date-pick:hover { box-shadow: inset 0 0 0 1px #8da3b1; }
 .queue-days [aria-pressed="true"] { color: white; background: var(--navy); border-color: var(--navy); }
 .queue-days .date-pick:focus-within { outline: 2px solid var(--navy); outline-offset: 2px; }
 
@@ -84,6 +87,10 @@
   .queue-title { gap: 5px; min-width: 0; }
   .queue-title h2 { font-size: 23px; }
   .queuehead .tools { width: auto; flex: none; }
+  .queue-filterbar { display: grid; gap: 6px; margin-bottom: 9px; }
+  .queue-days { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,.8fr) minmax(0,1fr) auto; gap: 5px; }
+  .queue-days .btn, .queue-days .date-pick { padding: 0 4px; font-size: 14px; }
+  .queue-days .date-pick { gap: 4px; }
   .queue-filters { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 5px; margin-bottom: 9px; }
   .queue-filters .btn { font-size: 14px; padding: 0 4px; }
   .board { gap: 12px; overflow: visible; }

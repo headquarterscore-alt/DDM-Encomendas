@@ -114,7 +114,7 @@ function respond(url,options){
  const body=JSON.parse(options.body||"{}");
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
  const save=()=>smsState?saveSmsState(smsState):localStorage.setItem(storageKey,JSON.stringify(rows));
- const eq=key=>params.get(key)?.replace(/^eq\./,"");
+ const eq=key=>params.get(key)?.match(/^eq\.(.+)$/)?.[1];
  if(path==="sms_inbox")return reply(readSmsPage(smsState?.messages||[],params));
  if(path==="decide_shop_sms"&&smsState)return decideSms(smsState,body,reply);
  if(path==="undo_shop_sms"&&smsState)return undoSms(smsState,body,reply);
@@ -132,7 +132,9 @@ function respond(url,options){
     .map(({id,business_date,sms_inbox_id})=>({id,business_date,sms_inbox_id})));
   }
   const through=params.get("business_date")?.match(/^lte\.(.+)$/)?.[1];
+  const after=params.get("id")?.match(/^gt\.(.+)$/)?.[1];
   let found=rows.filter(o=>!o.trashed_at&&["id","counter_contact_id","client_token"].every(key=>!eq(key)||eq(key)===o[key]));
+  if(after)found=found.filter(o=>o.id>after);
   if(through)found=found.filter(o=>o.business_date<=through);
   else if(eq("business_date"))found=found.filter(o=>o.business_date===eq("business_date"));
   if(params.get("counter_sheet")==="not.is.null")found=found.filter(o=>o.counter_sheet!=null);
@@ -140,7 +142,7 @@ function respond(url,options){
   if(status?.startsWith("in.(")){
    const allowed=status.slice(4,-1).split(",");
    found=found.filter(o=>allowed.includes(o.status));
-  }
+  }else if(status?.startsWith("eq."))found=found.filter(o=>o.status===eq("status"));
   if(params.has("order")){
    const sort=params.get("order").split(",").map(term=>term.split("."));
    found.sort((a,b)=>{

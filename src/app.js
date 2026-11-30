@@ -81,13 +81,16 @@ const categoryIcons=["boat","fish","waves","pot","snow"];
 const dayNow=()=>lisbonDay();
 let page="encomendas",station="bancada",day=dayNow(),orders=[],loaded=false,synced=false,loading=false,serial=0;
 let lastClockDay=day,followToday=true;
+let allQueueDays=false;
+const showingAllDays=()=>page==="encomendas"&&allQueueDays;
 let syncError=false;let filter="all",listState="all",focusMode=false,detailId=null,busy=false,dialogMode="",draft=null;
 let savingId=null,saveMessage="";
 try{station=localStorage.getItem("ddm-posto")==="barcas"?"barcas":"bancada";focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
+try{allQueueDays=localStorage.getItem("ddm-fila-todos-os-dias")==="true";}catch{}
 const dialog=$("#dialog"),panel=$("#dialogContent"),main=$("#main");
 const dateText=(d,opts)=>new Intl.DateTimeFormat("pt-PT",opts).format(new Date(d+"T12:00:00Z"));
 const findOrder=id=>orders.find(o=>o.id===id);
-const byTime=(a,b)=>Number(b.priority)-Number(a.priority)||a.time.localeCompare(b.time)||a.id.localeCompare(b.id);
+const byTime=(a,b)=>Number(b.priority)-Number(a.priority)||a.day.localeCompare(b.day)||a.time.localeCompare(b.time)||a.id.localeCompare(b.id);
 const fullDate=d=>dateText(d,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 function notice(msg){const t=$("#toast");t.textContent=msg;t.classList.add("on");clearTimeout(notice.timer);notice.timer=setTimeout(()=>t.classList.remove("on"),4200);}
 const base="https://c--1d4e2f3e-c086-4293-8fd9-9ee55c295b01-prod.lovable.cloud", publicKey="sb_publishable_dt7LHmnqzFD-dD54yp77GA_YIya6oQJ";
@@ -206,12 +209,32 @@ async function sendPending(entry){
  if(entry.user!==teamSession?.user.id)throw Error("Inicia sessão.");
  return rest(entry.path,entry.payload);
 }
-async function onlineRequest(url,data){
- if(!data){
-  const day=new URL(url,"https://demo.invalid").searchParams.get("day");
-  return {orders:(await rest("orders?select=*,station_tasks(*),order_items(*)&business_date=eq."+encodeURIComponent(day))).filter(row=>!row.trashed_at&&!locallyRemoved(row)).map(convertRow)};
+const ordersDay=()=>showingAllDays()?null:day;
+async function readOrderRows(selected,isCurrent){
+ const select="orders?select=*,station_tasks(*),order_items(*)";
+ if(selected!==null)return rest(select+"&business_date=eq."+encodeURIComponent(selected),undefined,false);
+ const pageSize=100;
+ const query=select+"&status=eq.ativa&trashed_at=is.null&order=id.asc&limit="+pageSize;
+ const rows=[];
+ let after="";
+ do{
+  const batch=await rest(query+(after?"&id=gt."+encodeURIComponent(after):""),undefined,false);
+  if(!isCurrent())return [];
+  rows.push(...batch);
+  if(batch.length<pageSize)break;
+  after=batch.at(-1).id;
+ }while(true);
+ // Keep the short undo window after handoff while the queue reads only active orders.
+ const handed=undoAction?.order;
+ if(handed?.handed&&canUndo(handed)&&!rows.some(row=>row.id===handed.id)){
+  const recent=await rest(select+"&id=eq."+encodeURIComponent(handed.id),undefined,false);
+  rows.push(...recent);
  }
- const row=rawOrders.get(url.split("/").at(-1));if(!row)throw Error("Encomenda indisponível.");
+ return rows;
+}
+async function changeOrder(id,data){
+ if(!synced)throw Error("Sem ligação à base de dados. Volta a ligar antes de confirmar.");
+ const row=rawOrders.get(id);if(!row)throw Error("Encomenda indisponível.");
  if(["handoff","undo","cancel","reopen"].includes(data.action)){
   await rest("rpc/change_order_status",{p_order_id:row.id,p_action:data.action,p_station:data.deviceStation,p_version:data.revision,p_reason:data.reason||null});
  }
@@ -222,15 +245,11 @@ async function onlineRequest(url,data){
  const status=data.action==="advance"?"pronta":data.previousStatus||"por_iniciar";
  await rest("rpc/update_task",{p_task_id:t.id,p_expected_version:data.taskVersion,p_patch:{status,device_station:data.deviceStation}});
  }
- return {order:await readOne(row.id)};
-}
-
-async function request(url,data){
- if(data&&!synced)throw Error("Sem ligação à base de dados. Volta a ligar antes de confirmar.");
- return onlineRequest(url,data);
+ return readOne(row.id);
 }
 function route(){
  if(!teamSession)return;
+ const wasAllDays=showingAllDays();
  lastAcceptedSms=null;
  clearUndo();
  const [raw,param]=location.hash.slice(1).split("/");page=["cliente","historico"].includes(raw)?raw:"encomendas";
@@ -244,6 +263,7 @@ function route(){
   try{focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
   if(raw==="preparacao")history.replaceState(null,"","#encomendas/"+station);
  }else{focusMode=false;}
+ if(wasAllDays!==showingAllDays())clearDayResults();
  filter="all";
  document.body.classList.toggle("focus",focusMode);if(dialog.open)dialog.close();render();sync();if(page==="cliente")startOrder();
  if(page==="historico"&&param==="sms")openSmsHistory();
@@ -255,7 +275,7 @@ function selectStation(s){
 
 let lastSync=0,fetchDay=null,networkProblem=false;
 async function fetchInbox(){
- if(page!=="encomendas"||day!==dayNow()||(smsPreview&&!smsPreview.smsDemo)||Date.now()<inboxRetryAt)return null;
+ if(page!=="encomendas"||(!showingAllDays()&&day!==dayNow())||(smsPreview&&!smsPreview.smsDemo)||Date.now()<inboxRetryAt)return null;
  try{
   const messages=await readPendingSms(path=>rest(path,undefined,false));
   return {messages,error:""};
@@ -267,20 +287,22 @@ async function fetchInbox(){
 async function sync(){
  if(busy||!teamSession)return;
  if(!navigator.onLine){synced=false;networkProblem=true;renderSync();return;}
- const selected=day;if(fetchDay?.day===selected)return;
+ const selected=ordersDay();if(fetchDay?.day===selected)return;
  const reading={day:selected};fetchDay=reading;
  const current=++serial;
+ const isCurrent=()=>current===serial&&ordersDay()===selected;
  try{
- const [data,messages]=await Promise.all([request("/api/orders?day="+encodeURIComponent(selected)),fetchInbox()]);
- if(current!==serial||day!==selected)return;
+ const [rows,messages]=await Promise.all([readOrderRows(selected,isCurrent),fetchInbox()]);
+ if(!isCurrent())return;
+ const fresh=rows.filter(row=>!row.trashed_at&&!locallyRemoved(row)).map(convertRow);
  const receipt=lastAcceptedSms;
  const previousReceiptRevision=receipt?.order?.revision;
  if(receipt){
-  const accepted=data.orders.find(order=>order.id===receipt.id)||
-   (receipt.order?.day===selected?null:await readVisibleOrder(receipt.id));
-  if(current!==serial||day!==selected)return;
+  const accepted=fresh.find(order=>order.id===receipt.id)||
+   (selected===null||receipt.order?.day===selected?null:await readVisibleOrder(receipt.id));
+  if(!isCurrent())return;
   if(receipt===lastAcceptedSms){
-   if(accepted?.smsUndoAvailable&&(accepted.day!==day||accepted.tasks[station]===undefined))receipt.order=accepted;
+   if(accepted?.smsUndoAvailable&&((selected!==null&&accepted.day!==selected)||accepted.tasks[station]===undefined))receipt.order=accepted;
    else lastAcceptedSms=null;
   }
  }
@@ -289,11 +311,11 @@ async function sync(){
   inbox=messages.messages;inboxError=messages.error;inboxRetryAt=messages.retryAt||0;
   for(const id of smsChoices.keys())if(!inbox.some(message=>message.id===id))smsChoices.delete(id);
  }
- const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(data.orders)||!synced;
- orders=data.orders;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
+ const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(fresh)||!synced;
+ orders=fresh;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
  if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}}
  void deliveryQueue.resume();
- }catch{if(current!==serial||day!==selected)return;synced=false;networkProblem=true;if(!loaded)render();}
+ }catch{if(!isCurrent())return;synced=false;networkProblem=true;if(!loaded)render();}
  finally{if(fetchDay===reading)fetchDay=null;renderSync();}
 }
 function renderSync(){
@@ -364,11 +386,15 @@ function statusPill(n){return `<span class="status-pill ${cls[n===2?2:0]}"><b></
 const modeIcon=o=>o.delivery==="Entrega"?"truck":"shop";
 function dayControls(queue){
  const today=dayNow(),tomorrow=shiftDay(today,1);
+ const all=queue&&showingAllDays();
  const relative=day===today?"Hoje":day===tomorrow?"Amanhã":"";
- const text=relative?(queue?"":relative):dateText(day,{day:"2-digit",month:"short",timeZone:"Europe/Lisbon"});
- const picker=`<label class="date-pick" title="Escolher dia">${icon("calendar",18)}${text?esc(text)+icon("chev",13):""}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${esc(day)}"></label>`;
+ let text=queue?"":relative;
+ if(!all&&!relative)text=dateText(day,{day:"2-digit",month:queue?"2-digit":"short",timeZone:"Europe/Lisbon"});
+ const picker=`<label class="date-pick" title="Escolher dia">${icon("calendar",18)}${esc(text)}${queue?"":icon("chev",13)}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${all?"":esc(day)}"></label>`;
  if(!queue)return picker;
- return `<div class="queue-days" role="group" aria-label="Escolher dia da fila"><button type="button" class="btn" data-queue-day="today" aria-pressed="${day===today}">Hoje</button><button type="button" class="btn" data-queue-day="tomorrow" aria-pressed="${day===tomorrow}">Amanhã</button>${picker}</div>`;
+ const choices=[["all","Todos os dias",all],["today","Hoje",!all&&day===today],["tomorrow","Amanhã",!all&&day===tomorrow]];
+ const buttons=choices.map(([key,label,active])=>`<button type="button" class="btn" data-queue-day="${key}" aria-pressed="${active}">${label}</button>`).join("");
+ return `<div class="queue-days" role="group" aria-label="Escolher dia da fila">${buttons}${picker}</div>`;
 }
 function toolbar(total){
  const queue=page==="encomendas";
@@ -376,7 +402,9 @@ function toolbar(total){
   const value=index===0?"all":statusKeys[preparationStates[index-1]];
   return `<button class="btn" data-filter="${value}" aria-pressed="${filter===value}">${label}</button>`;
  }).join("");
- return `<div class="queuehead${queue?" queue-by-day":""}"><div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div><div class="tools">${dayControls(queue)}</div></div>${queue?`<div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>`:""}`;
+ const heading=`<div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div>`;
+ if(!queue)return `<div class="queuehead">${heading}<div class="tools">${dayControls(false)}</div></div>`;
+ return `<div class="queuehead">${heading}</div><div class="queue-filterbar"><div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>${dayControls(true)}</div>`;
 }
 const handoffLabel=o=>o.sms||o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
 function avoidNote(o){
@@ -445,7 +473,7 @@ function smsUndoButton(o){
 async function undoSms(button){
  const id=button.dataset.undoSms,sms=button.dataset.messageId;
  if(!synced||busy||savingSms.has(sms))return;
- const epoch=sessionEpoch,originDay=day,originStation=station;
+ const epoch=sessionEpoch,originDay=ordersDay(),originStation=station;
  const order=findOrder(id)||lastAcceptedSms?.order;
  let restored=false;
  savingSms.add(sms);renderSync();
@@ -455,13 +483,14 @@ async function undoSms(button){
   removedIds.add(id);
   orders=orders.filter(o=>o.id!==id);
   if(lastAcceptedSms?.id===id)lastAcceptedSms=null;
-  if(page==="encomendas"&&day===originDay&&station===originStation){
+  if(page==="encomendas"&&ordersDay()===originDay&&station===originStation){
    filter="all";
-   if(day!==dayNow()){day=dayNow();orders=[];loaded=false;}
+   const today=dayNow();
+   if(!showingAllDays()&&day!==today){day=today;orders=[];loaded=false;}
    if(order?.id===id){
     const destinations=Object.keys(order.tasks);
     smsChoices.set(sms,{station:destinations.length===2?"ambos":destinations[0],
-     day:order.day<day?day:order.day,time:order.time==="Hora a combinar"?"":order.time});
+     day:order.day<today?today:order.day,time:order.time==="Hora a combinar"?"":order.time});
    }
    restored=true;
   }
@@ -490,14 +519,14 @@ async function decideSms(button){
    return;
   }
  }
- const epoch=sessionEpoch,originDay=day,originStation=station;
+ const epoch=sessionEpoch,originDay=ordersDay(),originStation=station;
  savingSms.add(id);renderSync();
  try{
   const result=await rest("rpc/decide_shop_sms",{p_id:id,p_action:action,p_station:destination,p_day:dayInput.value||null,p_time:timeInput.value||null,p_expected_round:Number(card.dataset.decisionRound)});
   if(epoch!==sessionEpoch)return;
   if(result.status==="contactado")inbox=inbox.map(message=>message.id===id?{...message,status:"contactado"}:message);
   else inbox=inbox.filter(message=>message.id!==id);
-  if(result.status==="aceite"&&page==="encomendas"&&day===originDay&&station===originStation)lastAcceptedSms={id:result.order_id,order:null};
+  if(result.status==="aceite"&&page==="encomendas"&&ordersDay()===originDay&&station===originStation)lastAcceptedSms={id:result.order_id,order:null};
   render();
  }catch{
   if(epoch===sessionEpoch)notice("Não foi possível confirmar a alteração ao SMS. Verifica o estado do pedido.");
@@ -508,9 +537,10 @@ async function decideSms(button){
  }
 }
 function pendingCards(){
- const local=smsPreview?.cardsFor(day)||[];
+ const selected=ordersDay();
+ const local=smsPreview?.cardsFor(selected)||[];
  const today=dayNow();
- return day===today?[...inbox.map(message=>smsCard(message,smsChoices.get(message.id),station,today,esc)),...local]:local;
+ return selected===null||selected===today?[...inbox.map(message=>smsCard(message,smsChoices.get(message.id),station,today,esc)),...local]:local;
 }
 function boardContent(pending=pendingCards()){
  const openOriginals=new Set(Array.from(main.querySelectorAll(`.${station}-ticket .sms-original[open]`),el=>el.closest("[data-order]").dataset.order));
@@ -531,7 +561,7 @@ function boardContent(pending=pendingCards()){
  });
  const accepted=lastAcceptedSms?.order;
  const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${esc(smsScheduleLabel(accepted.day,accepted.time,dayNow()))}</small></div>${smsUndoButton(accepted)}</div>`:"";
- return `${inboxError&&day===dayNow()?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
+ return `${inboxError&&(showingAllDays()||day===dayNow())?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
 }
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
@@ -553,11 +583,21 @@ function render(){
  if(focusedDay)main.querySelector(`[data-queue-day="${focusedDay}"]`)?.focus({preventScroll:true});
 }
 function rerenderResults(){const el=$("#results");if(el)el.innerHTML=page==="encomendas"?boardContent():listContent();renderSync();}
+function clearDayResults(){
+ ++serial;fetchDay=null;lastAcceptedSms=null;orders=[];loaded=false;synced=false;
+}
 function setDay(d,live=false){
- if(!d)return;
- followToday=live;
- if(d===day)return;
- day=d;lastAcceptedSms=null;orders=[];loaded=false;synced=false;render();sync();
+ const all=!d;
+ if(all&&page!=="encomendas")return;
+ const scopeChanged=page==="encomendas"&&all!==allQueueDays;
+ if(scopeChanged){
+  allQueueDays=all;
+  try{localStorage.setItem("ddm-fila-todos-os-dias",String(all));}catch{}
+ }
+ if(!all)followToday=live;
+ if(!scopeChanged&&(all||d===day))return;
+ if(!all)day=d;
+ clearDayResults();render();sync();
 }
 function refreshQueueDay(){
  if(!teamSession||page!=="encomendas"||dialog.open||busy||document.hidden)return;
@@ -565,20 +605,22 @@ function refreshQueueDay(){
  if(lastClockDay===today)return;
  const advance=followToday&&day===lastClockDay;
  lastClockDay=today;
- if(advance)setDay(today,true);
- else render();
+ if(advance&&!showingAllDays()){setDay(today,true);return;}
+ if(advance)day=today;
+ render();
 }
-function updateOrder(o){if(o.day!==day)return;const i=orders.findIndex(x=>x.id===o.id);if(i<0)orders.push(o);else if(orders[i].version<=o.version)orders[i]=o;}
+function updateOrder(o){if(!showingAllDays()&&o.day!==day)return;const i=orders.findIndex(x=>x.id===o.id);if(i<0)orders.push(o);else if(orders[i].version<=o.version)orders[i]=o;}
 async function mutate(o,action,extra={}){
  if(busy||!o||(o.handed&&action!=="undo")||(o.cancelled&&action!=="reopen"))return;
  const target=extra.station||station;
  if(action==="handoff"&&globalState(o)!==2)return;
  busy=true;savingId=o.id;saveMessage="A guardar…";++serial;renderSync();
  try{
- const originPage=page,deviceStation=station;
- const {order}=await request("/api/orders/"+o.id,{taskVersion:o.taskVersions[target],revision:o.revision,action,station:target,deviceStation,...extra});
- ++serial;updateOrder(order);synced=true;networkProblem=false;lastSync=Date.now();saveMessage="Alteração guardada.";
- if(["advance","handoff"].includes(action)&&page===originPage&&station===deviceStation&&day===o.day){
+ const originPage=page,originDay=ordersDay(),deviceStation=station;
+ const order=await changeOrder(o.id,{taskVersion:o.taskVersions[target],revision:o.revision,action,station:target,deviceStation,...extra});
+ ++serial;updateOrder(order);saveMessage="Alteração guardada.";
+ if(ordersDay()===originDay){synced=true;networkProblem=false;lastSync=Date.now();}
+ if(["advance","handoff"].includes(action)&&page===originPage&&station===deviceStation&&ordersDay()===originDay){
   if(dialog.open)dialog.close();
   if(action==="handoff")offerUndo(order);
   else if(!order.handed&&!order.cancelled&&order.tasks[target]===2&&order.taskVersions[target]===o.taskVersions[target]+1){
@@ -590,7 +632,7 @@ async function mutate(o,action,extra={}){
  if(action==="cancel")notice("Encomenda cancelada.");
  if(action==="reopen")notice("Encomenda reaberta.");
  }catch(e){saveMessage="Não foi possível confirmar. A atualizar o estado…";notice(e.message||"Não foi possível guardar.");busy=false;await sync();if(dialog.open&&dialogMode==="detail")drawDetail();saveMessage="Confirma o estado antes de tentar novamente.";}
- finally{busy=false;renderSync();}
+ finally{busy=false;renderSync();if(!loaded)void sync();}
 }
 function openDialog(mode){dialogMode=mode;dialog.classList.toggle("form-dialog",mode==="order");if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
 const modalHead=(eyebrow,title)=>`<div class="modal-head"><div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
@@ -758,7 +800,7 @@ function startOrder(scope="Cliente"){
  draftScope=scope;draftStep=saved?.step||1;hadFormError="";
  draft=saved?.draft||{channel:scope,requestKey:mkKey(),party:null,occasion:"",occasionOther:"",liked:[],avoid:[],likedText:"",avoidText:"",
   boatCount:1,boatUse:"",itemCategory:1,items:[],name:"",type:"particular",phone:"",delivery:"Levantamento",address:"",
-  day:day>lisbonDay(t)?day:lisbonDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false};
+  day:defaultOrderDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false};
  for(const item of draft.items){
   if(item.catalogEntry&&!product(item.product))catalog.push(item.catalogEntry);
  }
@@ -922,7 +964,7 @@ async function showReceipt(result,data){
  }
  if(!teamSession||epoch!==sessionEpoch||!dialog.open)return;
  if(order&&data.channel!=="Cliente"){
-  if(day!==order.day){day=order.day;orders=[];loaded=false;}
+  if(!showingAllDays()&&day!==order.day){day=order.day;orders=[];loaded=false;}
   updateOrder(order);
  }
  const title=result.queued?"Guardada neste aparelho":"Encomenda confirmada";
@@ -980,10 +1022,14 @@ function restoreQuick(){
   }
  }catch{}
 }
+function defaultOrderDay(time){
+ const earliest=lisbonDay(time);
+ return !showingAllDays()&&day>earliest?day:earliest;
+}
 function newQuick(){
  const t=new Date(Date.now()+3600000);
  return {requestKey:mkKey(),touched:false,channel:"Equipa",name:"",phone:"",type:"particular",delivery:"Levantamento",address:"",
-  day:day>lisbonDay(t)?day:lisbonDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false,items:[]};
+  day:defaultOrderDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false,items:[]};
 }
 function startQuick(){
  if(!teamSession)return;
@@ -1175,7 +1221,7 @@ document.addEventListener("click",async e=>{
  if(b.dataset.smsAction){await decideSms(b);return;}
  if(smsPreview&&b.dataset.act==="simulate-sms"){
   await smsPreview.simulate();if(filter==="pronta")filter="all";
-  if(day!==dayNow())setDay(dayNow(),true);else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
+  if(!showingAllDays()&&day!==dayNow())setDay(dayNow(),true);else if(smsPreview.smsDemo){fetchDay=null;await sync();}else render();
   return;
  }
  if(smsPreview&&b.dataset.decision){
@@ -1186,6 +1232,7 @@ document.addEventListener("click",async e=>{
  }
  if(b.dataset.station){selectStation(b.dataset.station);return;}
  if(b.dataset.queueDay){
+  if(b.dataset.queueDay==="all"){setDay(null);return;}
   const today=dayNow(),live=b.dataset.queueDay==="today";
   setDay(live?today:shiftDay(today,1),live);return;
  }
@@ -1244,7 +1291,7 @@ document.addEventListener("click",async e=>{
  }
  if(b.closest("#quizForm")&&b.type==="button"){quizClick(b);return;}
  const act=b.dataset.act;
- if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open(day);
+ if(act==="new")page==="cliente"?startOrder():page==="historico"?startQuick():counter.open(showingAllDays()?dayNow():day);
  if(act==="counter-history")counter.directory();
  if(act==="sms-receipts"&&page==="historico"&&teamSession){
   history.replaceState(null,"","#historico/sms");openSmsHistory();
@@ -1274,7 +1321,7 @@ const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,t
   if(result.id){
    let o;try{o=await readOne(result.id);}catch{/* A folha já foi registada na loja. */}
    if(epoch!==sessionEpoch)return;
-   if(o){++serial;if(day!==o.day){day=o.day;orders=[];loaded=false;}updateOrder(o);}
+   if(o){++serial;if(!showingAllDays()&&day!==o.day){day=o.day;orders=[];loaded=false;}updateOrder(o);}
   }
   filter="all";render();notice(result.queued?"Folha guardada neste aparelho.":"Folha guardada.");if(result.id)void sync();
  }
