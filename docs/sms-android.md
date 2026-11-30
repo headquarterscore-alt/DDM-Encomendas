@@ -52,6 +52,8 @@ No cartão, «Para amanhã às 18h, queria 4 robalos» sugere as 18h do dia segu
 
 Em **Posto sugerido**, «4 robalos e uma barca média» indica **Dois postos**. «Uma barca média com gamba e mexilhão» indica **Barcas**, onde se prepara também o marisco dessa barca. A equipa pode mudar o destino no cartão antes de aceitar. Para mensagens como «Queria o habitual», **Preparar em** começa no posto aberto.
 
+Depois de aceitar um SMS para **Dois postos**, cada cartão destaca o excerto que lhe diz respeito quando o pedido é claro. Por exemplo, Peixe-Marisco lê «4 robalos de 1 kg cada, amanhados» e Barcas lê «uma barca média com gamba e mexilhão». **Ver SMS original** abre a mensagem completa no cartão. Quando a divisão é incerta, os dois postos mostram o original logo à partida.
+
 O teste automático cobre o Worker com um destino simulado. A configuração do Automate e a receção pela operadora precisam de um ensaio no Android da loja.
 
 1. Fazer chegar um SMS fictício de um número autorizado e verificar o restaurante e o texto nos dois postos.

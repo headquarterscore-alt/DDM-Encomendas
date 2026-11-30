@@ -68,13 +68,24 @@ async function testSuggestedStation(context,url){
 
  await act(boats,'aceitar');
  const boatTicket=boats.locator('.barcas-ticket'),fishTicket=fish.locator('.bancada-ticket');
- for(const ticket of [boatTicket,fishTicket]){
+ const fishLine='4 robalos de 1 kg cada, amanhados',boatLine='uma barca média com gamba e mexilhão';
+ for(const [ticket,ownLine,otherLine] of [[boatTicket,boatLine,fishLine],[fishTicket,fishLine,boatLine]]){
   await ticket.waitFor();
-  assert.equal(await ticket.locator('.sms-text').innerText(),original);
+  const visible=(await ticket.innerText()).toLowerCase();
+  assert.ok(visible.includes(ownLine));
+  assert.ok(!visible.includes(otherLine));
+  await ticket.getByText('Ver SMS original',{exact:true}).click();
+  await ticket.getByText(original,{exact:true}).waitFor();
+  await ticket.getByText('Ocultar SMS original',{exact:true}).click();
+  assert.ok(!(await ticket.innerText()).toLowerCase().includes(otherLine));
  }
  assert.equal(await boatTicket.getAttribute('data-order'),await fishTicket.getAttribute('data-order'));
+ await fishTicket.getByText('Ver SMS original',{exact:true}).click();
  await action(boatTicket,'Pronta').click();
  await boatTicket.getByText('A aguardar Peixe-Marisco',{exact:true}).waitFor();
+ await fishTicket.getByText('Barcas: Prontas',{exact:true}).waitFor();
+ assert.ok(await fishTicket.getByText(original,{exact:true}).isVisible(),'a atualização do outro posto preserva a leitura do original');
+ await fishTicket.getByText('Ocultar SMS original',{exact:true}).click();
  assert.ok(await action(fishTicket,'Pronta').isEnabled());
  for(const ticket of [boatTicket,fishTicket])assert.equal(await action(ticket,'Confirmar entrega').count(),0);
  await action(fishTicket,'Pronta').click();
@@ -82,11 +93,13 @@ async function testSuggestedStation(context,url){
 
  await simulate(fish);
  await sms(fish).getByText(/barca média com gamba e mexilhão/).waitFor();
+ const shellfishBody=await sms(fish).locator('.sms-text').innerText();
  assert.equal(await target(fish).inputValue(),'barcas');
  await act(fish,'aceitar');
- const shellfish=boatTicket.filter({hasText:'barca média com gamba e mexilhão'});
+ const shellfish=boatTicket.filter({has:boats.getByText(shellfishBody,{exact:true})});
  await shellfish.waitFor();
- assert.equal(await fishTicket.filter({hasText:'barca média com gamba e mexilhão'}).count(),0);
+ assert.equal(await fishTicket.filter({has:fish.getByText(shellfishBody,{exact:true})}).count(),0);
+ assert.equal(await shellfish.getByText('Ver SMS original',{exact:true}).count(),0);
 
  await simulate(boats);
  await sms(boats).getByText(/4 robalos para hoje/).waitFor();
@@ -117,6 +130,16 @@ async function testSuggestedStation(context,url){
  await boats.locator('[data-station="bancada"]').click();
  assert.equal(await target(boats).inputValue(),'bancada','editar a hora preserva o destino por defeito do posto');
  assert.equal(await sms(boats).locator('[data-sms-time]').inputValue(),'17:00');
+
+ const ambiguous=await sms(fish).locator('.sms-text').innerText();
+ await boats.locator('[data-station="barcas"]').click();
+ await target(fish).selectOption('ambos');
+ await act(fish,'aceitar');
+ for(const ticket of [boatTicket,fishTicket]){
+  const card=ticket.filter({hasText:ambiguous});
+  await card.getByText(ambiguous,{exact:true}).waitFor();
+  assert.equal(await card.getByText('Ver SMS original',{exact:true}).count(),0);
+ }
 }
 
 module.exports=async function testSmsInbox(browser,url){
@@ -324,5 +347,5 @@ module.exports=async function testSmsInbox(browser,url){
   await testSuggestedSchedule(context,url);
   await testSuggestedStation(context,url);
  }finally{await context.close();}
- console.log('PASS: SMS com horário e posto sugeridos, escolha manual, preparação independente nos dois postos e anulação.');
+ console.log('PASS: SMS com horário e posto sugeridos, excertos por posto, consulta do original, escolha manual, preparação independente e anulação.');
 };

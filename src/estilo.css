@@ -222,6 +222,10 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .sms-order header span{color:#236652;font-size:13px;font-weight:700;white-space:nowrap}
 .sms-order small{display:block;color:var(--muted)}
 .sms-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.45}
+.sms-excerpt{font-size:20px;font-weight:650}
+.sms-original summary{display:list-item;min-height:56px;padding:16px 0;cursor:pointer;font-size:15px;font-weight:600;color:var(--muted)}
+.sms-original:not([open]) .when-open,.sms-original[open] .when-closed{display:none}
+.sms-original .sms-text{margin:0 0 8px;padding-inline-start:12px;border-inline-start:2px solid var(--line)}
 .sms-order .sms-text{margin:12px 0 16px}
 .sms-order .sms-phone{margin-bottom:8px;font-variant-numeric:tabular-nums}
 .sms-order label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
