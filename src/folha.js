@@ -43,7 +43,23 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   const box=panel.querySelector('[data-recents]');if(!box)return;
   const list=contacts.filter(c=>c.kind===sheet.kind);
   const favourites=sheet.kind==="particular"?contacts.filter(c=>c.kind==="restaurante").slice(0,2):[];
-  box.innerHTML=recentButtons(favourites,"data-contact")+recentButtons(list.slice(0,3),"data-contact")+(list.length>3?`<details><summary>Ver todos</summary>${recentButtons(list.slice(3),"data-contact")}</details>`:"");
+  const shortcuts=box.querySelector('[data-contact-shortcuts]'),picker=box.querySelector('details');
+  shortcuts.innerHTML=recentButtons([...favourites,...list.slice(0,3)],"data-contact");
+  box.hidden=!shortcuts.childElementCount;
+  picker.hidden=list.length<=3;
+  if(picker.hidden)picker.open=false;
+  const search=picker.querySelector('input'),results=picker.querySelector('[data-contact-results]');
+  function filterContacts(){
+   if(!picker.open)return;
+   const normalize=name=>name.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
+   const query=normalize(search.value);
+   const matches=query?list.filter(c=>!decodeNameDrawing(c.name)&&normalize(c.name).includes(query)):list;
+   results.innerHTML=recentButtons(matches,"data-contact")||'<p role="status">Sem contactos com esse nome.</p>';
+  }
+  picker.ontoggle=filterContacts;
+  search.oninput=filterContacts;
+  search.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+  filterContacts();
  }
  function dayLabel(){
   if(!sheet.day||sheet.day===today())return "Hoje";
@@ -71,7 +87,11 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   panel.innerHTML=modalHead("Peixe-Marisco",named?displayName(sheet.name):"Folha de balcão")+`<form id="counterForm" class="counter-form">
    ${named?"":`<div class="counter-choices">${choice("particular","Cliente",client)}${choice("restaurante","Restaurante",!client)}</div>`}
    ${named?"":
-    `<div class="counter-recents" data-recents></div>
+    `<div class="counter-recents" data-recents><div class="counter-shortcuts" data-contact-shortcuts></div>
+     <details class="contact-picker" hidden><summary>Ver todos</summary>
+      <label class="field">Pesquisar pelo nome<input type="search" autocomplete="off"></label>
+      <div class="contact-results" data-contact-results></div>
+     </details></div>
     ${!client||sheet.typed?`<label class="field">Nome ${client?"do cliente":"do restaurante"}<input id="counterName" maxlength="100" value="${esc(sheet.name)}" required></label>`:
     `<div class="counter-label">Nome do cliente <button type="button" class="text-action" data-type-name>Usar teclado</button></div>${pad("counterNamePad","Desenhar nome do cliente",700,95)}`}`}
    <div class="counter-schedule"><label class="field"><span id="sheetDayLabel">${dayLabel()}</span><input type="date" aria-label="Dia de levantamento" id="sheetDay" required min="${today()}" max="${lastDay()}" value="${esc(sheet.day)}"></label>
@@ -139,6 +159,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    updateCopyActions();persist();
   },{undo:true,extend:true,minDisplayHeight,onLimit:message});
   form.oninput=e=>{
+   if(e.target.type==="search")return;
    if(e.target.id==="counterName")sheet.name=e.target.value;
    if(e.target.id==="sheetDay"){sheet.day=e.target.value;form.querySelector("#sheetDayLabel").textContent=dayLabel();}
    if(e.target.id==="sheetTime"){sheet.time=e.target.value;form.querySelector("#sheetTimeLabel").textContent=sheet.time||"+ Hora";}

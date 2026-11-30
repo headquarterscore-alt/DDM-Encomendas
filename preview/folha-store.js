@@ -76,7 +76,9 @@ export function openPreparationDemo(day){
  ]});
 }
 export function openCounterDemo(day){
- if(localStorage.getItem(storageKey)!==null)return;
+ const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
+ const contactsDemo=query.get("contactos")==="teste",marker=storageKey+"-contactos";
+ if(saved&&(!contactsDemo||localStorage.getItem(marker)))return;
  const paper=document.createElement("canvas");
  paper.width=900;paper.height=160;
  const ink=paper.getContext("2d");
@@ -92,7 +94,18 @@ export function openCounterDemo(day){
   counter_contact_id:demoContact.contact_id,counter_sheet:paper.toDataURL("image/png"),counter_time_unset:false,
   business_date:yesterday,scheduled_time:"17:30",source:"equipa",priority:"normal",
   fulfilment:"recolha",status:"entregue",history_version:2,...parts};
- localStorage.setItem(storageKey,JSON.stringify([sample]));
+ const rows=saved||[sample];
+ if(contactsDemo){
+  for(const [name,order] of [["O Farol","3 douradas amanhadas"],["Cais da Vila","4 kg de camarão"],["Pérola da Ria","6 robalos em filetes"],["Pátio do Mar","2 kg de amêijoa"]]){
+   ink.clearRect(0,0,paper.width,paper.height);
+   ink.fillText(order,28,76,840);
+   rows.push({...sample,id:crypto.randomUUID(),ref:"TESTE-"+(rows.length+1),customer_name:name,
+    counter_contact_id:crypto.randomUUID(),counter_sheet:paper.toDataURL("image/png"),
+    station_tasks:[{...sample.station_tasks[0],id:crypto.randomUUID()}]});
+  }
+ }
+ localStorage.setItem(storageKey,JSON.stringify(rows));
+ if(contactsDemo)localStorage.setItem(marker,"1");
 }
 export function openReportDemo(day){
  const marker=storageKey+"-mes";
