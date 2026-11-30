@@ -1,29 +1,34 @@
 # Roteiro da DDM-Encomendas
 
-A prioridade é a equipa conseguir tirar um pedido ao balcão e prepará-lo com poucos toques. A proposta é experimentar uma mudança de cada vez na pré-visualização. Depois de a equipa a usar, escolhemos a próxima.
+O objetivo da loja é um pedido chegar a quem o prepara sem a equipa o ter de copiar de uma mensagem. WhatsApp, SMS e o futuro site são prioritários. Ao balcão, o **+** continua disponível no telemóvel pessoal da equipa, no tablet da loja e nas TVs táteis dos postos. A TV dedicada aos clientes terá outro conteúdo.
 
-## Ponto de partida
+## Como deve funcionar na loja
 
-A app já tem dois postos, folha manuscrita, questionário de Barcas, histórico por contacto e as ações **Pronta** e **Desfazer**. A gravação da folha na base partilhada depende da migração 005. O repositório inclui o SQL e a reversão. O estado da instalação na loja precisa de confirmação.
+- **Ao balcão.** «4 robalos de 1 kg cada e 2 kg de gamba da costa» entra tal como foi pedido. Se o cliente pedir filetes, a equipa toca num botão com ícone, cor e a palavra **Filetes** junto dos robalos. A gamba conserva a sua própria quantidade e preparação. A folha à mão continua disponível.
+- **Nos postos.** A equipa pode criar e preparar encomendas em ambas as TVs. Em Peixe-Marisco, o restaurante ou cliente é o título e a hora o subtítulo. Em Barcas, destacam-se preço, nome da barca e hora de levantamento.
+- **Pedidos de fora.** O pedido aparece automaticamente em **Encomendas**, no posto correspondente, com a origem, o remetente e o conteúdo original. A equipa pode **Aceitar**, **Contactar** ou **Recusar**. Quando a mensagem deixa dúvidas sobre o posto ou o produto, a equipa esclarece no próprio cartão.
+- **Sem internet.** Cada aparelho pode guardar vários pedidos. O símbolo de ligação tem cor e texto. Verde, **Ligado**, quando a app consegue comunicar com a loja. Vermelho, **Sem ligação**, quando não consegue. Um contador como **3 por enviar** indica o que só está guardado naquele aparelho.
 
-**Simular SMS** cria exemplos no navegador da pré-visualização. O cartão e as ações podem ser experimentados hoje. A receção de mensagens do telemóvel da loja e a ligação ao futuro site são entregas posteriores.
+## Entregas propostas
 
-## Ordem proposta
+A ordem abaixo é uma proposta. Cada número corresponde a uma mudança que a loja pode experimentar e aprovar por si.
 
-1. **Experimentar o telemóvel no balcão.** Nesta revisão, testar em retrato no telemóvel que a equipa já usa. Tocar no **+**, apontar «4 robalos de 1 kg cada, amanhados» e «2 kg de gamba», guardar e encontrar o pedido na fila. A outra pessoa deve conseguir ler as duas linhas, tocar em **Pronta** e **Desfazer** sem ampliar a página.
+| Ordem | Mudança | Como sabemos que funciona |
+| --- | --- | --- |
+| 1 | **Uma entrada comum para pedidos externos.** Criar uma ligação (API) que receba a origem, a referência e o conteúdo de cada pedido. Reutilizar o cartão já experimentado com **Simular SMS**. | Simular um pedido misto, aceitá-lo uma vez e ver peixe e barca nos respetivos postos. Repetir o mesmo envio e confirmar que continua a haver uma só encomenda. |
+| 2 | **Vários pedidos sem internet.** Separar o rascunho que se está a escrever dos pedidos já confirmados no aparelho. Guardar cada pedido antes de o enviar e reutilizar o mesmo identificador nas novas tentativas. | Num telemóvel já usado pela equipa, desligar a rede, guardar três pedidos e fechar a app. Ao reabrir, os três continuam lá. Ao voltar a ligação, aparecem uma vez cada no posto certo e o contador volta a zero. |
+| 3 | **Retirar um duplicado em dois toques.** Tocar no caixote e depois em **Confirmar remoção** com o nome e a hora à vista. A proposta é retirá-lo da fila e marcá-lo como cancelado no histórico. | Com dois pedidos iguais do mesmo restaurante, retirar só o que a equipa escolheu. Se o pedido retirado estava por enviar, voltar a ligar o aparelho e verificar que ele fica fora da fila. |
+| 4 | **Receber SMS reais no número da loja.** Começar com um dos restaurantes que já encomenda por mensagem. Proponho este como primeiro canal real porque já temos número, remetentes habituais e um cartão de teste. | O restaurante envia o SMS para o número da loja. A equipa lê o original no posto e aceita-o sem o copiar. Uma segunda mensagem igual, enviada de propósito, pode originar outro pedido. |
+| 5 | **Receber pedidos do WhatsApp da loja.** Ligar as mensagens à mesma entrada. Antes desta entrega, confirmar como a equipa usa a conta no telefone e qual a integração adequada para esse número. | Chega uma mensagem real de teste, identificada como **WhatsApp**. A equipa reconhece o restaurante, vê o texto completo e decide no posto como proceder. |
+| 6 | **Receber pedidos do futuro site.** O `ddm-website` envia os artigos, as quantidades, os cortes e a hora através da mesma entrada. O site usa apenas as permissões necessárias para enviar o pedido. | Submeter uma encomenda mista no site e aceitá-la na loja. Concluir a barca deixa o peixe pendente. O levantamento só fica disponível quando ambos terminarem. |
+| 7 | **Preparação por artigo e leitura à distância.** Experimentar **Para forno** e **Filetes** como atalhos de um toque. Escolher as cores com a equipa e manter palavras legíveis. | Criar quatro robalos para filetes e dois quilos de gamba. Vistos na TV do posto e no telemóvel, «Filetes» e «4 robalos» estão juntos. A indicação aplica-se apenas à linha dos robalos. |
+| 8 | **Repetir o que um restaurante costuma pedir.** A partir do histórico, tocar no artigo habitual, recuperar quantidade e preparação e ajustar para o novo dia. | Repetir quatro robalos para o mesmo restaurante, alterar para seis e guardar. O histórico passa a mostrar o pedido de quatro e o de seis nas datas certas. |
+| 9 | **Ver os produtos mais pedidos.** Escolher um restaurante ou a loja inteira e um período. Começar pelos artigos identificados no catálogo ou recebidos do site. A folha livre continua a servir para escrever à mão. | Conseguir responder a «O que é que o Mar Azul mais pediu este mês?». O relatório distingue número de encomendas de quantidades em kg ou unidades e indica quantas folhas manuscritas ficaram sem artigos identificados. |
 
-2. **Afinar o cartão com as cores da Delícias do Mar.** Começar pelo Peixe-Marisco. Usar o azul-petróleo do símbolo nos títulos, o turquesa na seleção e o verde no **+**. Experimentar com quatro pedidos de teste. A equipa deve conseguir apontar o restaurante, a hora combinada e a ação seguinte em cada cartão, tanto ao balcão como no telemóvel.
+## Preparação técnica e melhorias em espera
 
-3. **Ensaiar a folha na base partilhada.** Verificar o estado da 005 e ensaiar a versão que vai ser publicada numa base de testes. Guardar uma folha no telemóvel, repetir o envio e abri-la noutro dispositivo. Deve existir uma única encomenda, com o desenho completo no histórico. Qualquer aplicação da migração na loja fica para aprovação própria.
+Para ensaiar a sincronização da folha, verificar a instalação da migração 005, que suporta a folha manuscrita na base partilhada. Usar primeiro uma base de testes e confirmar que é possível recuperar uma encomenda com o desenho completo. A aplicação de alterações à base da loja requer aprovação própria.
 
-4. **Pôr os restaurantes habituais a um toque.** Quando a loja fornecer a lista, permitir fixar os restaurantes escolhidos pela equipa no topo da folha. Experimentar dois pedidos do mesmo restaurante em dias diferentes. O nome deve ser selecionável com um toque e o histórico deve reunir os dois pedidos na mesma ficha.
+O ensaio visual pode avançar em paralelo à preparação dos canais. O teste é abrir o **+** tanto no telemóvel como na TV do posto, escrever os robalos e a gamba e encontrar o pedido na fila. As preferências de marisco das Barcas ficam para quando a loja entregar a lista.
 
-5. **Simplificar as preferências de Barcas.** Com a lista de mariscos da loja, apresentar as opções da casa em botões. Testar uma barca «à maneira da casa» e outra com «evitar mexilhão». A primeira deve avançar sem escrever nada. Na segunda, a restrição deve ficar legível no posto Barcas.
-
-6. **Partilhar um pedido externo entre os postos.** Levar o circuito já simulado para uma base de testes. Fazer o mesmo pedido aparecer em duas sessões e tocar em **Aceitar** nas duas. Deve entrar uma única vez na preparação do posto certo. Experimentar também **Recusar** e confirmar que o pedido sai da fila.
-
-7. **Receber o primeiro SMS real.** Começar com um remetente autorizado a enviar um SMS de teste para o Android da loja. Confirmar que o posto recebe o texto original, identifica o restaurante e permite à equipa decidir. Se o Android voltar a encaminhar o mesmo SMS após uma quebra de ligação, deve continuar a existir um só pedido. O envio de respostas pelo botão **Contactar** pode ser experimentado numa entrega seguinte.
-
-8. **Ligar o futuro `ddm-website`.** Quando o site estiver pronto, enviar uma encomenda de teste pelo mesmo circuito de receção. A equipa deve poder aceitá-la em **Encomendas**, e o cliente do site deve ter acesso apenas ao seu pedido.
-
-**Depois do ensaio no telemóvel, qual foi o toque mais dispensável ou o texto mais difícil de ler?** A resposta da equipa orienta o primeiro ajuste visual.
+A primeira experiência proposta é acompanhar um pedido externo fictício desde a chegada até aos dois postos. A equipa pode ajustar esse percurso antes de escolher ou contratar qualquer integração.
