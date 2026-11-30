@@ -53,6 +53,12 @@ O rascunho do questionário fica guardado no navegador, incluindo ao fechar e re
 
 Rever [003_questionario.sql](migrations/003_questionario.sql) antes da publicação e aplicar após aprovação. A ocasião da encomenda pode ser Refeição, Evento, Petisco ou Outro. O tipo de serviço do artigo continua limitado a Refeição ou Petisco. O mesmo `client_token` permite repetir uma submissão se a ligação falhar.
 
+## Registar pedidos sem internet
+
+Num aparelho onde a app já tenha sido aberta e a conta da equipa tenha sessão válida, a folha manuscrita, o catálogo e o questionário de Barcas aceitam novos pedidos sem ligação. Toca em **por enviar** para consultar os pedidos guardados neste aparelho. Ao reabrir a app com ligação, os pedidos seguem automaticamente para os postos. Se a sessão tiver expirado, entra com a mesma conta para retomar. As ações **Pronta** e **Confirmar levantamento** exigem ligação à loja.
+
+Na pré-visualização, abre `/experimentar?rede=teste`, toca em **Simular perda de ligação** e guarda três pedidos. Fecha e reabre o mesmo endereço no mesmo navegador. Ao tocar em **Restabelecer ligação**, verifica que o contador desaparece e cada pedido aparece uma vez no posto certo.
+
 ## Histórico
 
 Escolhe o dia e filtra por **Todas**, **Por preparar**, **Prontas**, **Entregues** ou **Canceladas**. Abre a encomenda para ver as ações disponíveis.

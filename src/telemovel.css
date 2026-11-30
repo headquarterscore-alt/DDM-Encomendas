@@ -104,3 +104,10 @@
   body:not(.focus) .write-status, body:not(.focus) .toast { bottom: calc(var(--phone-nav-space) + 8px); }
   html { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+#pendingOrders { max-width: 900px; margin: 8px auto; padding: 0 14px; color: #16434e; }
+#pendingOrders summary { cursor: pointer; min-height: 56px; align-content: center; padding: 8px 12px; font-weight: 700; background: #e8f2f1; border-radius: 8px; }
+#pendingOrders article { display: grid; gap: 4px; padding: 12px; border-bottom: 1px solid #cedddd; overflow-wrap: anywhere; }
+#pendingOrders article .btn { justify-self: start; min-height: 56px; }
+#pendingOrders .counter-ink { max-width: 100%; max-height: 240px; object-fit: contain; object-position: left; }
+.station-header .sync svg { color: #147645; flex-shrink: 0; }
+.station-header .sync.off svg { color: #b13530; }

@@ -14,10 +14,11 @@ async function prepareSession(context,session=fixtureSession()){
  },session);
 }
 async function testLogin(browser,url,base){
- const page=await browser.newPage({serviceWorkers:'block'});
+ const page=await browser.newPage();
  const session=fixtureSession();
- let reject=false,refreshes=0,reads=0;
+ let reject=false,offline=false,refreshes=0,reads=0;
  await page.route(base+'/**',async route=>{
+  if(offline)return route.abort('internetdisconnected');
   const request=route.request(),endpoint=new URL(request.url());
   if(endpoint.pathname.endsWith('/token')){
    if(endpoint.searchParams.get('grant_type')==='refresh_token')refreshes++;
@@ -38,11 +39,25 @@ async function testLogin(browser,url,base){
   await page.getByText('Ligado',{exact:true}).waitFor();
   await page.reload();
   await page.getByText('Ligado',{exact:true}).waitFor();
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  offline=true;await page.context().setOffline(true);
+  await page.reload();
+  await page.locator('.order-table:visible').waitFor();
+  assert.ok(await page.locator('#loginPanel').isHidden());
+  offline=false;await page.context().setOffline(false);
   await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('ddm-equipa-auth'));s.expires_at=1;localStorage.setItem('ddm-equipa-auth',JSON.stringify(s));});
   await page.reload();await page.getByText('Ligado',{exact:true}).waitFor();assert.ok(refreshes>0);
   reject=true;await page.reload();
   await page.getByRole('heading',{name:'Inicia sessão'}).waitFor();
   await page.waitForFunction(()=>!localStorage.getItem('ddm-equipa-auth'));
+  assert.equal(await page.locator('.order-table:visible').count(),0);
+  offline=true;await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole('heading',{name:'Inicia sessão'}).waitFor();
+  assert.equal(await page.locator('.order-table:visible').count(),0);
+  await page.evaluate(session=>localStorage.setItem('ddm-equipa-auth',JSON.stringify({...session,expires_at:1})),session);
+  await page.reload();
+  await page.getByRole('heading',{name:'Inicia sessão'}).waitFor();
   assert.equal(await page.locator('.order-table:visible').count(),0);
  }finally{await page.close();}
 }

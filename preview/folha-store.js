@@ -1,5 +1,8 @@
 // Only injected into the isolated review page. All reads and writes stay in this browser.
 export const storageKey="ddm-preview-folhas-v1";
+export const testingConnection=new URLSearchParams(location.search).get("rede")==="teste";
+export const connectionKey="ddm-preview-offline";
+export const isCut=()=>testingConnection&&localStorage.getItem(connectionKey)==="1";
 const demoContact={contact_id:"2462c668-63fd-4077-b5d4-6d0beb42cf19",kind:"restaurante",name:"Mar Azul"};
 const fish={summary:"4 robalos de 1 kg cada",details:"Amanhados",item:{
  product:"Robalo",category:"peixe_fresco",quantity:4,unit:"kg",cut:"amanhado",notes:"4 peças · cerca de 1 kg por peça"
@@ -35,6 +38,7 @@ export function acceptSample(id,day,sample){
  return parts.station_tasks.map(task=>task.station);
 }
 export async function fetch(url,options={}){
+ if(isCut()||!navigator.onLine)throw new TypeError("Sem ligação.");
  const endpoint=new URL(url),path=endpoint.pathname.split("/").pop(),params=endpoint.searchParams;
  const rows=JSON.parse(localStorage.getItem(storageKey)||"[]");
  const body=JSON.parse(options.body||"{}");

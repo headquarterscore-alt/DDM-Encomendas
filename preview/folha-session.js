@@ -1,4 +1,4 @@
-import {acceptSample,mixedSample,samples,storageKey} from './folha-store.js';
+import {acceptSample,connectionKey,isCut,mixedSample,samples,storageKey,testingConnection} from './folha-store.js';
 
 const key="ddm-preview-incoming-v1";
 const clock=new Intl.DateTimeFormat("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
@@ -85,7 +85,21 @@ export const simulatedOrders={
 export function teamAuth(_base,_publicKey,onChange){
  const banner=document.createElement("aside");
  banner.className="review-banner";banner.textContent="Pré-visualização · Pedidos só neste navegador";
+ if(testingConnection){
+  const toggle=document.createElement("button");
+  toggle.type="button";
+  const update=()=>{toggle.textContent=isCut()?"Restabelecer ligação":"Simular perda de ligação";};
+  const changed=()=>{update();window.dispatchEvent(new Event(isCut()||!navigator.onLine?"offline":"online"));};
+  toggle.onclick=()=>{
+   if(isCut())localStorage.removeItem(connectionKey);
+   else localStorage.setItem(connectionKey,"1");
+   changed();
+  };
+  window.addEventListener("storage",event=>{if(event.key===connectionKey)changed();});
+  update();banner.append(toggle);
+ }
  document.body.prepend(banner);
+ if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});
  const start=()=>onChange({access_token:"local-preview",user:{id:"local-counter-preview"}});
  if(mixedDemo)Promise.resolve(editInbox(openMixedDemo)).then(start);
  else queueMicrotask(start);
