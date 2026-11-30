@@ -1,10 +1,11 @@
 import {openPad,encodeNameDrawing,decodeNameDrawing} from './handwriting.js';
+import {shiftDay} from './datas.js';
 
 export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
- let sheet, contacts=[], revision=0, saving=false;
+ let sheet, contacts=[], revision=0, saving=false, untouched=false;
  const historyOrders=new Map();
  const key=()=>keyFor("Folha");
- const persist=()=>{try{localStorage.setItem(key(),JSON.stringify(sheet));}catch{}};
+ const persist=()=>{untouched=false;try{localStorage.setItem(key(),JSON.stringify(sheet));}catch{}};
  const freshIdentity=()=>({contact:mkKey(),name:"",typed:false});
  const message=text=>{const el=panel.querySelector('[data-sheet-message]');if(el)el.textContent=text;};
  const choice=(value,label,active)=>`<button type="button" class="btn" data-choice="${value}" aria-pressed="${active}">${label}</button>`;
@@ -20,10 +21,15 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    if(page.length<100)return results;
   }
  }
- async function open(){
+ async function open(selectedDay=today()){
   const token=++revision;
   if(!sheet){try{sheet=JSON.parse(localStorage.getItem(key()));}catch{}}
-  if(!sheet?.requestKey)sheet={...freshIdentity(),requestKey:mkKey(),kind:"particular",drawing:"",day:today(),time:""};
+  if(!sheet?.requestKey||untouched){
+   const firstDay=today();
+   const day=selectedDay>=firstDay&&selectedDay<=lastDay()?selectedDay:firstDay;
+   sheet={...freshIdentity(),requestKey:mkKey(),kind:"particular",drawing:"",day,time:""};
+   untouched=true;
+  }
   if(!contacts.length){try{contacts=JSON.parse(localStorage.getItem(keyFor("Contactos")))||[];}catch{}}
   openDialog("sheet");draw();
   try{
@@ -41,6 +47,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
  }
  function dayLabel(){
   if(!sheet.day||sheet.day===today())return "Hoje";
+  if(sheet.day===shiftDay(today(),1))return "Amanhã";
   return sheet.day.split("-").reverse().slice(0,2).join("/");
  }
  async function previousDrawing(contact){
@@ -193,7 +200,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    };
   }catch{box.textContent="Não foi possível carregar os contactos.";}
  }
- return {open,directory,historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;historyOrders.clear();}};
+ return {open,directory,historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;untouched=false;historyOrders.clear();}};
 }
 
 function isSheetDrawing(src){
