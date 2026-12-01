@@ -176,6 +176,12 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .counter-choices .btn{flex:1}.counter-form .btn,.counter-history-row .btn,[data-directory] .btn{min-height:56px}
 .counter-choices [aria-pressed=true]{background:#e2f5f3;border-color:#287e83;color:#103f52}
 .counter-recents:empty{display:none}.counter-recents .name-drawing,.counter-selected .name-drawing{max-width:145px;max-height:48px}
+.counter-recents[hidden],.counter-recents:has(.contact-picker[open]) .counter-shortcuts{display:none}
+.counter-shortcuts,.contact-results{display:flex;flex-wrap:wrap;gap:8px}
+.contact-picker summary{min-height:56px;padding:17px 4px;cursor:pointer;color:var(--navy);font-weight:650}
+.contact-picker[open]{width:100%;min-width:0}
+.contact-results{margin-top:8px;max-height:32vh;overflow-y:auto}
+.contact-results .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .counter-label,.counter-selected{justify-content:space-between;font-weight:650}
 .counter-pad{position:relative;border-radius:9px;border:1px solid #c8d5d9;overflow:hidden;background:repeating-linear-gradient(#fffefa 0 37px,#dfebeb 38px,#fffefa 39px)}
 .counter-pad canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair}

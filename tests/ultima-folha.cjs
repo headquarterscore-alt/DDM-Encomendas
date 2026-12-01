@@ -11,8 +11,12 @@ module.exports=async function testLastSheet(browser,url,base){
    const ctx=canvas.getContext('2d');ctx.fillRect(20*mark,20,8,8);
    return canvas.toDataURL('image/png');
   }));
-  const contacts=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002']
-   .map(contact_id=>({contact_id,kind:'restaurante',name:'Mar Azul'}));
+  const restaurants=['Mar Azul','Mar Azul','Cais da Vila','Pérola da Ria'];
+  const clients=['Ana','Marta','Rui','ddm-ink:'+drawings[2].split(',')[1]];
+  const contacts=[...restaurants,...clients].map((name,i)=>({
+   contact_id:'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),
+   kind:i<restaurants.length?'restaurante':'particular',name
+  }));
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date());
   const nextDay=new Date(today+'T12:00:00Z');nextDay.setUTCDate(nextDay.getUTCDate()+1);
   const tomorrow=nextDay.toISOString().slice(0,10);
@@ -80,7 +84,21 @@ module.exports=async function testLastSheet(browser,url,base){
   const write=async()=>{await startStroke();await page.mouse.up();};
   const requestFor=i=>req=>new URL(req.url()).searchParams.get('counter_contact_id')==='eq.'+contacts[i].contact_id;
   await page.goto(url+'/#encomendas/bancada');await button('Nova encomenda').click();
-  await contact(0).click();
+  const all=page.getByText('Ver todos',{exact:true}),search=page.getByRole('searchbox',{name:'Pesquisar pelo nome'});
+  const results=page.locator('[data-contact-results]');
+  assert.ok(await contact(0).isVisible(),'restaurante recente a um toque');
+  await all.click();await results.getByRole('button',{name:'Nome manuscrito'}).waitFor();
+  await search.fill('ddm');await results.getByText('Sem contactos com esse nome.').waitFor();
+  assert.equal(await currentDraft(),null,'a pesquisa por si só não cria um rascunho');
+  await search.fill('');await results.getByRole('button',{name:'Nome manuscrito'}).waitFor();
+  await button('Restaurante').click();
+  await all.click();await search.fill('PEROLA');
+  assert.equal(await results.locator('button').count(),1);
+  await results.getByRole('button',{name:'Pérola da Ria'}).click();
+  assert.equal((await currentDraft()).contact,contacts[3].contact_id);
+  await button('Alterar contacto').click();await all.click();await search.fill('mar azul');
+  assert.equal(await results.getByRole('button',{name:'Mar Azul',exact:true}).count(),2);
+  await results.locator('[data-contact="'+contacts[0].contact_id+'"]').click();
   await page.getByLabel('Dia de levantamento').fill(tomorrow);
   await page.getByLabel('Hora de levantamento').fill('09:45');
   delay=true;
