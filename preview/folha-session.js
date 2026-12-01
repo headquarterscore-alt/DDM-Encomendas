@@ -132,9 +132,43 @@ function addConnectionControl(banner){
   update();banner.append(toggle);
 }
 
+function addLayoutComparison(banner, query){
+ const choices=document.createElement("div");
+ choices.className="review-layout-choices";
+ choices.setAttribute("role","group");
+ choices.setAttribute("aria-label","Disposição da fila");
+ for(const [value,label] of [["atual","Atual"],["compacta","Compacta"]]){
+  const button=document.createElement("button");
+  button.type="button";
+  button.textContent=label;
+  button.dataset.layout=value;
+  choices.append(button);
+ }
+ function select(value){
+  document.documentElement.classList.toggle("fila-compacta",value==="compacta");
+  for(const button of choices.children){
+   button.setAttribute("aria-pressed",String(button.dataset.layout===value));
+  }
+ }
+ choices.addEventListener("click",event=>{
+  const button=event.target.closest("button[data-layout]");
+  if(!button)return;
+  select(button.dataset.layout);
+  const url=new URL(location.href);
+  url.searchParams.set("vista",button.dataset.layout);
+  history.replaceState(history.state,"",url);
+ });
+ select(query.get("vista")==="atual"?"atual":"compacta");
+ banner.classList.add("review-layout");
+ banner.textContent="Pedidos de teste";
+ banner.append(choices);
+}
+
 export function teamAuth(_base,_publicKey,onChange){
  const banner=document.createElement("aside");
  banner.className="review-banner";banner.textContent="Pré-visualização · Pedidos só neste navegador";
+ const query=new URLSearchParams(location.search);
+ if(orderDemo==="dias"&&query.get("visual")==="teste")addLayoutComparison(banner,query);
  document.body.prepend(banner);
  if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});
  const start=()=>{

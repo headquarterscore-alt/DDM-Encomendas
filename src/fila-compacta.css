@@ -1,0 +1,96 @@
+/* The review page can switch this layout off on the same set of orders. */
+.fila-compacta .order-queue .stations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.fila-compacta .stations .station {
+  min-height: 56px;
+  height: auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: #234957;
+  background: white;
+  border-color: #b6cbd0;
+}
+.fila-compacta .stations .station.selected {
+  color: #fff;
+  background: #185661;
+  border-color: #185661;
+}
+.fila-compacta .stations .station-copy { padding: 8px 15px; width: auto; }
+.fila-compacta .stations .station-copy strong { margin: 0; font-size: 19px; line-height: 1.15; }
+.fila-compacta .stations .station-num, .fila-compacta .stations .station-state { display: none; }
+
+.fila-compacta .order-queue .queuehead { margin-bottom: 8px; }
+.fila-compacta .order-queue .queue-filterbar { margin-bottom: 10px; }
+.fila-compacta .order-queue .lane { background: #f0f5f5; }
+.fila-compacta .order-queue .lane-head { min-height: 42px; }
+.fila-compacta .order-queue .bancada-ticket .ref,
+.fila-compacta .order-queue .bancada-ticket .ticket-top:has(.ref:only-child) { display: none; }
+.fila-compacta .order-queue .bancada-ticket .ticket-top { justify-content: flex-start; }
+.fila-compacta .order-queue .ticket-products:has(.ticket-product) { margin-block: 8px; }
+.fila-compacta .order-queue .ticket-product { padding-block: 10px; }
+.fila-compacta .order-queue .bancada-ticket .ticket-deadline strong { color: #235662; font-size: 17px; }
+
+/* Wide counters have room for the station, date, clock and actions on one line. */
+@media (min-width: 1150px) {
+  .fila-compacta .order-queue:has(.stations) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    column-gap: 22px;
+  }
+  .fila-compacta .order-queue > * { grid-column: 1 / -1; }
+  .fila-compacta .order-queue .stations {
+    grid-area: 1 / 1;
+    align-self: center;
+    flex-wrap: nowrap;
+    margin: 0;
+  }
+  .fila-compacta .order-queue:has(.stations) .station-header {
+    grid-area: 1 / 2;
+    min-height: 80px;
+    margin: 0;
+    padding-block: 8px;
+    border: 0;
+    gap: 14px;
+  }
+  .fila-compacta .order-queue:has(.stations) .station-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .fila-compacta .order-queue .header-date { font-size: clamp(16px, 1.4vw, 22px); }
+  .fila-compacta .order-queue .header-clock { font-size: clamp(24px, 2vw, 32px); }
+  .fila-compacta .order-queue .header-date .ico, .fila-compacta .order-queue .header-clock .ico {
+    width: 22px;
+    height: 22px;
+  }
+  .fila-compacta .order-queue:has(.stations) .queuehead {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Keep the phone's filter buttons and its entire lower navigation within reach. */
+@media (max-width: 690px) {
+  .fila-compacta .order-queue:has(.stations) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    column-gap: 4px;
+  }
+  .fila-compacta .order-queue > * { grid-column: 1 / -1; }
+  .fila-compacta .order-queue .stations { grid-area: 2 / 2; justify-self: end; margin: 0 0 6px; gap: 4px; }
+  .fila-compacta .order-queue:has(.stations) .queuehead { grid-area: 2 / 1; align-self: center; margin: 0 0 6px; }
+  .fila-compacta .order-queue .queue-title h2 { font-size: clamp(17px, 5vw, 22px); }
+  .fila-compacta .order-queue .station-copy { padding-inline: clamp(7px, 2vw, 14px); }
+  .fila-compacta .order-queue .station-copy strong { font-size: clamp(15px, 4vw, 18px); }
+  .fila-compacta .order-queue .ticket { padding: 10px 12px 12px; }
+  .fila-compacta .order-queue .lane-head { min-height: 36px; }
+}

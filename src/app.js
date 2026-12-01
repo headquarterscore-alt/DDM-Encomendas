@@ -88,6 +88,22 @@ let savingId=null,saveMessage="";
 try{station=localStorage.getItem("ddm-posto")==="barcas"?"barcas":"bancada";focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
 try{allQueueDays=localStorage.getItem("ddm-fila-todos-os-dias")==="true";}catch{}
 const dialog=$("#dialog"),panel=$("#dialogContent"),main=$("#main");
+const wideQueue=matchMedia("(min-width: 1150px)");
+
+// Keep keyboard and screen-reader navigation in the same order as the two visible groups.
+function alignStationControls(){
+ const choices=main.querySelector(".stations");
+ if(!choices)return;
+ const header=main.querySelector(".station-header");
+ const stationsFirst=wideQueue.matches&&document.documentElement.classList.contains("fila-compacta");
+ if((choices.nextElementSibling===header)===stationsFirst)return;
+ const focused=choices.contains(document.activeElement)?document.activeElement:null;
+ if(stationsFirst)header.before(choices);
+ else header.after(choices);
+ focused?.focus({preventScroll:true});
+}
+wideQueue.addEventListener("change",alignStationControls);
+new MutationObserver(alignStationControls).observe(document.documentElement,{attributeFilter:["class"]});
 const dateText=(d,opts)=>new Intl.DateTimeFormat("pt-PT",opts).format(new Date(d+"T12:00:00Z"));
 const findOrder=id=>orders.find(o=>o.id===id);
 const byTime=(a,b)=>Number(b.priority)-Number(a.priority)||a.day.localeCompare(b.day)||a.time.localeCompare(b.time)||a.id.localeCompare(b.id);
@@ -384,7 +400,7 @@ function updateClock(){
  document.querySelectorAll("[data-today]").forEach(el=>{el.textContent=date.charAt(0).toUpperCase()+date.slice(1);});
  document.querySelectorAll("[data-clock]").forEach(el=>{el.textContent=new Intl.DateTimeFormat("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now);el.dateTime=now.toISOString();});
 }
-function stationCards(){return `<div class="stations" aria-label="Selecionar posto">${Object.entries(stations).map(([k,title],i)=>`<button data-station="${k}" class="station ${k} ${station===k?"selected":""}" aria-pressed="${station===k}">
+function stationCards(){return `<div class="stations" role="group" aria-label="Selecionar posto">${Object.entries(stations).map(([k,title],i)=>`<button data-station="${k}" class="station ${k} ${station===k?"selected":""}" aria-label="Posto ${i+1} · ${title}" aria-pressed="${station===k}">
 <div class="station-art" aria-hidden="true"></div><div class="station-copy"><span class="station-num"><span class="tiny-rule"></span>POSTO 0${i+1}</span><strong>${title}</strong><span class="station-desc">${k==="barcas"?"Preparação das barcas":"Peixe, marisco e congelados"}</span></div><span class="station-state">${station===k?icon("check",13):""}</span></button>`).join("")}</div>`;}
 function statusPill(n){return `<span class="status-pill ${cls[n===2?2:0]}"><b></b>${n===2?"Pronta":"Por preparar"}</span>`;}
 const modeIcon=o=>o.delivery==="Entrega"?"truck":"shop";
@@ -576,6 +592,7 @@ function listContent(){
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
 function render(){
  if(!teamSession)return;
+ main.classList.toggle("order-queue",page==="encomendas");
  const focusedDay=document.activeElement?.dataset.queueDay;
  $("#pendingOrders").hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
@@ -583,7 +600,7 @@ function render(){
  const pending=page==="encomendas"?pendingCards():[];
  const total=page==="encomendas"?pending.length+orders.filter(o=>!o.cancelled&&!o.handed&&o.tasks[station]!==undefined).length:orders.length;
  main.innerHTML=header()+(page==="cliente"?clientContent():(page==="encomendas"&&!focusMode?stationCards():"")+toolbar(total)+`<div id="results">${page==="encomendas"?boardContent(pending):listContent()}</div>`)+`<footer><span>Delicias do Mar <b>·</b> Loulé</span><span>${icon("waves",19)} Central de encomendas</span></footer>`;
- updateClock();renderSync();
+ alignStationControls();updateClock();renderSync();
  if(focusedDay)main.querySelector(`[data-queue-day="${focusedDay}"]`)?.focus({preventScroll:true});
 }
 function rerenderResults(){const el=$("#results");if(el)el.innerHTML=page==="encomendas"?boardContent():listContent();renderSync();}

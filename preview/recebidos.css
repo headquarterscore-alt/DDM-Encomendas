@@ -1,5 +1,10 @@
 .review-banner{padding:6px;text-align:center;font-size:14px;color:#274d58;background:#eef5f4}
 .review-banner button{min-height:56px;margin-inline:8px;padding:4px 12px;color:#153c48;border:1px solid #9eb9bd;background:white;border-radius:7px}
+.review-layout{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 12px;padding:0 6px}
+.review-layout-choices{display:flex;gap:2px}
+.review-layout-choices button{min-height:32px;margin:0;padding:2px 10px;border-color:transparent;background:transparent;font:inherit}
+.review-layout-choices [aria-pressed="true"]{font-weight:700;color:white;background:#23505a}
+.review-layout-choices button:focus-visible{outline:2px solid #964000;outline-offset:-2px}
 body:has(.review-banner) #signOut,body:has(.review-banner) #installApp{display:none}
 .incoming-card{container-type:inline-size;display:flex;flex-direction:column;min-width:0;background:white;border:1px solid #cfdbde;border-top:3px solid #1b6976;border-radius:10px;padding:14px 14px 12px;box-shadow:0 1px 3px #1236450c}
 .incoming-meta{justify-content:space-between;gap:8px;margin-bottom:8px;color:#516976;font-size:13px}
