@@ -288,6 +288,30 @@ function selectStation(s){
  if(!Object.hasOwn(stations,s))return;if(s!==station){clearUndo();lastAcceptedSms=null;}station=s;try{localStorage.setItem("ddm-posto",s)}catch{}
  history.replaceState(null,"","#encomendas/"+s);render();
 }
+function setFocusMode(active){
+ focusMode=active;
+ try{localStorage.setItem("ddm-modo-posto",String(active));}catch{}
+ document.body.classList.toggle("focus",active);
+ render();
+ main.querySelector('[data-act="focus"]')?.focus({preventScroll:true});
+}
+async function toggleFocusMode(){
+ setFocusMode(!focusMode);
+ // Installed apps and browsers without native fullscreen can still use the focused queue.
+ try{
+  if(focusMode&&!document.fullscreenElement)await document.documentElement.requestFullscreen?.();
+  else if(!focusMode&&document.fullscreenElement)await document.exitFullscreen();
+ }catch{}
+}
+document.addEventListener("fullscreenchange",()=>{
+ // Closing a tab can also release native fullscreen. Only update a still-visible station.
+ if(focusMode&&!document.fullscreenElement&&!document.hidden)setFocusMode(false);
+});
+document.addEventListener("keydown",event=>{
+ if(event.key==="Escape"&&focusMode&&!document.fullscreenElement&&!document.querySelector("dialog[open]")&&!event.defaultPrevented){
+  setFocusMode(false);
+ }
+});
 
 let lastSync=0,fetchDay=null,networkProblem=false;
 async function fetchInbox(){
@@ -385,14 +409,22 @@ function renderPending(){
  }).join("")+pendingRemovals.filter(entry=>entry.error).map(entry=>`<article><strong>Remoção por sincronizar</strong><p>${esc(entry.error)}</p><button type="button" class="btn" data-retry-order="${esc(entry.token)}" ${synced?"":"disabled"}>Tentar novamente</button></article>`).join("");
 }
 const button=(name,text,act,extra="")=>`<button type="button" class="btn ${extra}" data-act="${act}">${name?icon(name):""}${text}</button>`;
+const connectionIndicator='<span class="sync" role="status"></span>';
+function dateAndClock(){
+ return `<div class="header-date">${icon("calendar",30)}<span data-today></span></div><div class="header-clock" aria-label="Hora atual em Lisboa">${icon("clock",34)}<time data-clock></time></div>`;
+}
+function focusButton(){
+ const label=focusMode?"Sair do modo posto":"Modo posto em ecrã inteiro";
+ return `<button type="button" class="btn square" title="${label}" aria-label="${label}" data-act="focus">${icon(focusMode?"shrink":"expand",30)}</button>`;
+}
 function header(){
+ if(focusMode)return "";
  const client=page==="cliente",list=page==="historico";
  const title=client?"Cliente":list?"Histórico":stations[station];
  const boat=!list&&station==="barcas";
  const newOrderLabel=boat?"Encomendar barca":"Nova encomenda";
- const sync='<span class="sync" role="status"></span>';
- const connection=smsPreview&&!client&&!list?`<div class="preview-connection">${sync}${button("","Simular SMS","simulate-sms")}</div>`:sync;
- return `<div class="pagehead station-header">${focusMode?"":`<h1>${title}</h1>`}<div class="header-date">${icon("calendar",30)}<span data-today></span></div><div class="header-clock" aria-label="Hora atual em Lisboa">${icon("clock",34)}<time data-clock></time></div><div class="head-actions">${connection}${!client&&!list?`<button class="btn square" title="${focusMode?"Sair do modo posto":"Modo posto em ecrã inteiro"}" aria-label="${focusMode?"Sair do modo posto":"Modo posto em ecrã inteiro"}" data-act="focus">${icon(focusMode?"shrink":"expand",30)}</button>`:""}${client?"":`<button type="button" class="btn primary new-order" data-act="${boat?"boat-order":"new"}" aria-label="${newOrderLabel}" title="${newOrderLabel}">${icon("plus",36)}</button>`}</div></div>`;
+ const connection=smsPreview&&!client&&!list?`<div class="preview-connection">${connectionIndicator}${button("","Simular SMS","simulate-sms")}</div>`:connectionIndicator;
+ return `<div class="pagehead station-header"><h1>${title}</h1>${dateAndClock()}<div class="head-actions">${connection}${!client&&!list?focusButton():""}${client?"":`<button type="button" class="btn primary new-order" data-act="${boat?"boat-order":"new"}" aria-label="${newOrderLabel}" title="${newOrderLabel}">${icon("plus",36)}</button>`}</div></div>`;
 }
 function updateClock(){
  const now=new Date();
@@ -422,9 +454,11 @@ function toolbar(total){
   const value=index===0?"all":statusKeys[preparationStates[index-1]];
   return `<button class="btn" data-filter="${value}" aria-pressed="${filter===value}">${label}</button>`;
  }).join("");
- const heading=`<div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div>`;
+ const level=focusMode?"h1":"h2";
+ const heading=`<div class="queue-title"><${level}>${queue?"Encomendas":"Histórico"}</${level}><span class="total">${total}</span></div>`;
  if(!queue)return `<div class="queuehead">${heading}<div class="tools">${dayControls(false)}</div></div>`;
- return `<div class="queuehead">${heading}</div><div class="queue-filterbar"><div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>${dayControls(true)}</div>`;
+ const focusTools=focusMode?`<div class="queue-now">${dateAndClock()}</div>${connectionIndicator}${focusButton()}`:"";
+ return `<div class="queuehead">${heading}${focusTools}</div><div class="queue-filterbar"><div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>${dayControls(true)}</div>`;
 }
 const handoffLabel=o=>o.sms||o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
 function avoidNote(o){
@@ -1336,7 +1370,7 @@ document.addEventListener("click",async e=>{
  }
  if(act==="boat-order")startOrder("Equipa");
  if(act==="close"&&!busy)dialog.close();
- if(act==="focus"){focusMode=!focusMode;try{localStorage.setItem("ddm-modo-posto",String(focusMode))}catch{}document.body.classList.toggle("focus",focusMode);render();try{if(focusMode&&!document.fullscreenElement)await document.documentElement.requestFullscreen();else if(!focusMode&&document.fullscreenElement)await document.exitFullscreen();}catch{}}
+ if(act==="focus")await toggleFocusMode();
 });
 dialog.addEventListener("cancel",e=>{if(busy||counter.isSaving())e.preventDefault();});
 dialog.addEventListener("close",()=>{if(!dialog.open){

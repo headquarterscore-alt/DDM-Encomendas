@@ -1,4 +1,5 @@
 .review-banner{padding:6px;text-align:center;font-size:14px;color:#274d58;background:#eef5f4}
+.focus .review-banner{display:none}
 .review-banner button{min-height:56px;margin-inline:8px;padding:4px 12px;color:#153c48;border:1px solid #9eb9bd;background:white;border-radius:7px}
 .review-layout{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 12px;padding:0 6px}
 .review-layout-choices{display:flex;gap:2px}

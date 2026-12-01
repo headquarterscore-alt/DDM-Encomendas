@@ -76,8 +76,25 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   for(const action of [ticket.getByRole('button',{name:'Pronta',exact:true}),button('Nova encomenda')]) {
    assert.ok((await action.boundingBox()).height >= 56,'Ação principal demasiado pequena no telemóvel');
   }
+  // Some mobile browsers can only offer the app's focused layout.
+  await p.evaluate(()=>{document.documentElement.requestFullscreen=undefined;});
   await button('Modo posto em ecrã inteiro').tap();
   assert.ok(await nav('Histórico').isHidden());
+  const exitFocus=button('Sair do modo posto');
+  assert.ok((await exitFocus.boundingBox()).height>=56);
+  assert.ok(await p.locator('.queuehead [data-today]').isVisible());
+  assert.ok(await p.locator('.queuehead [data-clock]').isVisible());
+  const calendar=p.getByLabel('Dia das encomendas');
+  await calendar.fill('2028-09-24');
+  assert.equal(await calendar.inputValue(),'2028-09-24');
+  await button('Hoje').tap();
+  assert.equal(await button('Hoje').getAttribute('aria-pressed'),'true');
+  assert.ok(await button('Nova encomenda').isHidden());
+  await checkLayout(p,'Fila em ecrã inteiro a 320 px');
+  await context.setOffline(true);
+  await p.locator('.queuehead .sync.off svg').waitFor();
+  await context.setOffline(false);
+  await p.locator('.queuehead .sync:not(.off) svg').waitFor();
   await button('Sair do modo posto').tap();
   await button('Nova encomenda').tap();
   const namePad = p.locator('#counterNamePad canvas');

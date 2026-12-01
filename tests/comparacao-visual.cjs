@@ -41,6 +41,25 @@ module.exports = async function testLayoutComparison(browser, baseUrl) {
   await page.goto(example+"#encomendas/barcas");
   await page.locator("[data-order]").first().waitFor();
   assert.equal(await choices.count(),0);
+
+  const enter=page.getByRole("button",{name:"Modo posto em ecrã inteiro",exact:true});
+  const banner=page.locator(".review-banner");
+  const simulate=page.getByRole("button",{name:"Simular SMS",exact:true});
+  await page.getByRole("button",{name:"Amanhã",exact:true}).click();
+  const todayLabel=await page.locator("[data-today]").innerText();
+  await enter.press("Enter");
+  await page.waitForFunction(()=>Boolean(document.fullscreenElement));
+  assert.ok(await simulate.isHidden());
+  assert.ok(await banner.isHidden());
+  assert.equal(await page.locator(".queuehead [data-today]").innerText(),todayLabel);
+  assert.ok(await page.getByRole("button",{name:"Amanhã",pressed:true}).isVisible());
+  assert.ok(await page.locator("[data-order]").first().isVisible());
+  // Browser chrome leaves fullscreen through this same fullscreenchange event.
+  await page.evaluate(()=>document.exitFullscreen());
+  await enter.waitFor();
+  assert.ok(await banner.isVisible());
+  assert.ok(await simulate.isVisible());
+  assert.ok(await page.locator('[data-station="barcas"][aria-pressed="true"]').isVisible());
  } finally {
   await context.close();
  }

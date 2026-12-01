@@ -89,9 +89,15 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
    assert.ok(await p.locator('.top').isHidden(),'top bar hidden in station mode');
    assert.equal(await p.getByText('Modo demo',{exact:true}).count(),0);
    assert.equal(await p.locator('[data-station]').count(),0);
-   assert.equal(await p.locator('.station-header h1').count(),0);
+   assert.ok(await p.locator('.station-header').isHidden());
+   assert.ok(await p.locator('footer').isHidden());
+   assert.ok(await p.locator('.new-order').isHidden());
+   const heading=p.locator('.queuehead');
+   assert.ok(await heading.getByRole('heading',{name:'Encomendas',exact:true}).isVisible());
+   assert.ok(await heading.locator('[data-today]').isVisible());
+   assert.ok(await heading.locator('.sync svg').isVisible());
    const expected=await p.evaluate(()=>new Intl.DateTimeFormat('pt-PT',{timeZone:'Europe/Lisbon',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()));
-   assert.equal(await p.locator('[data-clock]').innerText(),expected);
+   assert.equal(await heading.locator('[data-clock]').innerText(),expected);
   }
   assert.match(await card(bancada).innerText(),new RegExp('Robalo[\\s\\S]*2,5 kg[\\s\\S]*Em filetes[\\s\\S]*Dourada[\\s\\S]*4 '+(live?'kg':'un\\.')+'[\\s\\S]*Amanhado'));
   assert.match(await card(barcas).innerText(),/100 €[\s\S]*Barca média/);
