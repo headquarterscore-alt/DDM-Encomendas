@@ -29,7 +29,7 @@ const must = (text, needle) => {
   return text;
 };
 const logo = 'data:image/png;base64,' + readFileSync(resolve(src, 'marca.png')).toString('base64');
-const styles=['estilo.css','telemovel.css','mobile-forms.css','rececao-sms.css'];
+const styles=['estilo.css','telemovel.css','mobile-forms.css','rececao-sms.css','fila-compacta.css'];
 function inlineStyles(html){
  for(const file of styles){
   const tag='<link rel="stylesheet" href="./'+file+'">';
