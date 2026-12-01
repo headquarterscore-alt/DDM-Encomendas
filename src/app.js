@@ -313,7 +313,11 @@ async function sync(){
  }
  const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(fresh)||!synced;
  orders=fresh;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
- if(changed){if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}}
+ if(changed){
+  if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();
+  if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}
+  if(dialog.open&&dialogMode==="sheet-reader"&&!findOrder(detailId)?.sheet)dialog.close();
+ }
  void deliveryQueue.resume();
  }catch{if(!isCurrent())return;synced=false;networkProblem=true;if(!loaded)render();}
  finally{if(fetchDay===reading)fetchDay=null;renderSync();}
@@ -457,7 +461,7 @@ function orderCard(o,n,originalOpen){
  return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
  ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
- <div class="ticket-products">${o.sms?smsTicketText(o,originalOpen):o.sheet?`<button class="counter-zoom" data-detail="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
+ <div class="ticket-products">${o.sms?smsTicketText(o,originalOpen):o.sheet?`<button class="counter-zoom" data-read-sheet="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
  ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
  ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
  ${n<2?`<div class="ticket-preparation"><button class="ticket-action primary" data-advance="${o.id}">Pronta</button>${o.smsUndoAvailable?smsUndoButton(o):""}</div>`:""}
@@ -705,6 +709,17 @@ function confirmHistory(o,action){
  ${cancel?`<label class="field"><span id="reasonLabel">Motivo</span><select id="cancelReason" aria-labelledby="reasonLabel" required><option value="">Escolher motivo</option><option>Pedido do cliente</option><option>Artigo indisponível</option><option>Encomenda duplicada</option><option>Outro</option></select></label><label class="field" id="otherReason" hidden>Qual é o motivo?<input maxlength="200"></label>`:"<p>A encomenda voltará à fila de prontas.</p>"}
  <div class="history-actions"><button type="button" class="btn" data-detail="${o.id}">Voltar</button><button type="submit" class="btn primary">${cancel?"Confirmar cancelamento":"Confirmar"}</button></div></form>`;
  renderSync();
+}
+function openSheetReader(order){
+ if(!order?.sheet)return;
+ detailId=order.id;
+ const time=order.time==="Hora a combinar"?"":`<p>${esc(order.time)}</p>`;
+ panel.innerHTML=`<section class="sheet-reader">
+  <header class="modal-head"><div><h2 id="dialog-title">${displayName(order.name)}</h2>${time}</div>
+  <button type="button" class="btn" data-act="close">Fechar</button></header>
+  <div class="sheet-reader-paper">${sheetImage(order.sheet)}</div></section>`;
+ openDialog("sheet-reader");
+ panel.querySelector("[data-act=close]").focus();
 }
 function openDetail(id){detailId=id;openDialog("detail");drawDetail();}
 function openSmsHistory(){
@@ -1256,6 +1271,7 @@ document.addEventListener("click",async e=>{
   }
   return;
  }
+ if(b.dataset.readSheet){openSheetReader(findOrder(b.dataset.readSheet));return;}
  if(b.dataset.detail){openDetail(b.dataset.detail);return;}
  if(b.dataset.advance){await mutate(findOrder(b.dataset.advance),"advance",{station:b.dataset.s||station});return;}
  if(b.dataset.handoff){await mutate(findOrder(b.dataset.handoff),"handoff");return;}
@@ -1307,6 +1323,9 @@ document.addEventListener("click",async e=>{
 });
 dialog.addEventListener("cancel",e=>{if(busy||counter.isSaving())e.preventDefault();});
 dialog.addEventListener("close",()=>{if(!dialog.open){
+ if(dialogMode==="sheet-reader"&&teamSession&&page==="encomendas"){
+  (main.querySelector(`[data-read-sheet="${CSS.escape(detailId)}"]`)||main).focus({preventScroll:true});
+ }
  if(dialogMode==="sms-receipts"&&teamSession&&location.hash==="#historico/sms")history.replaceState(null,"","#historico");
  detailId=null;dialogMode="";trashTarget=null;
 }});
