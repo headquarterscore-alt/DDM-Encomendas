@@ -90,6 +90,8 @@ try{station=localStorage.getItem("ddm-posto")==="barcas"?"barcas":"bancada";focu
 try{allQueueDays=localStorage.getItem("ddm-fila-todos-os-dias")==="true";}catch{}
 const dialog=$("#dialog"),panel=$("#dialogContent"),main=$("#main");
 const wideQueue=matchMedia("(min-width: 1150px)");
+const phoneQueue=matchMedia("(max-width: 690px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)");
+phoneQueue.addEventListener("change",()=>{if(focusMode)render();});
 
 // Keep keyboard and screen-reader navigation in the same order as the two visible groups.
 function alignStationControls(){
@@ -349,7 +351,8 @@ async function sync(){
  const changed=previousReceiptRevision!==lastAcceptedSms?.order?.revision||inboxChanged||JSON.stringify(orders)!==JSON.stringify(fresh)||!synced;
  orders=fresh;loaded=true;synced=true;networkProblem=false;lastSync=Date.now();
  if(changed){
-  if(!$("#orderDay")?.matches(":focus"))render();else rerenderResults();
+  // Keep the open filters and native date picker in place while another station updates the queue.
+  if(openQueueFilters()||$("#orderDay")?.matches(":focus"))rerenderResults();else render();
   if(dialog.open&&dialogMode==="detail"&&!busy){if(findOrder(detailId))drawDetail();else dialog.close();}
   if(dialog.open&&dialogMode==="sheet-reader"&&!findOrder(detailId)?.sheet)dialog.close();
  }
@@ -432,11 +435,11 @@ function relativeDayLabel(date,{today,tomorrow}){
  if(date===tomorrow)return "Amanhã";
  return "";
 }
-function dayControls(queue){
+function dayControls(queue,compact=false){
  const dates=queueDates();
  const all=queue&&showingAllDays();
  const relative=relativeDayLabel(day,dates);
- let text=queue?"":relative;
+ let text=compact?"Escolher dia":queue?"":relative;
  if(!all&&!relative)text=dateText(day,{day:"2-digit",month:queue?"2-digit":"short",timeZone:"Europe/Lisbon"});
  const picker=`<label class="date-pick" title="Escolher dia">${icon("calendar",18)}${esc(text)}${queue?"":icon("chev",13)}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${all?"":esc(day)}"></label>`;
  if(!queue)return picker;
@@ -446,14 +449,39 @@ function dayControls(queue){
 }
 function toolbar(total){
  const queue=page==="encomendas";
+ const heading=`<div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div>`;
+ if(!queue)return `<div class="queuehead">${heading}<div class="tools">${dayControls(false)}</div></div>`;
+ const compact=focusMode&&phoneQueue.matches;
  const filters=["Todas",...preparationStates.map(n=>states[n])].map((label,index)=>{
   const value=index===0?"all":statusKeys[preparationStates[index-1]];
   return `<button class="btn" data-filter="${value}" aria-pressed="${filter===value}">${label}</button>`;
  }).join("");
- const heading=`<div class="queue-title"><h2>${queue?"Encomendas":"Histórico"}</h2><span class="total">${total}</span></div>`;
- if(!queue)return `<div class="queuehead">${heading}<div class="tools">${dayControls(false)}</div></div>`;
- return `<div class="queuehead">${heading}</div><div class="queue-filterbar"><div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>${dayControls(true)}</div>`;
+ const controls=`<div id="queueFilters" class="queue-filterbar"><div class="queue-filters" role="group" aria-label="Estado da preparação">${filters}</div>${dayControls(true,compact)}</div>`;
+ if(!compact)return `<div class="queuehead">${heading}</div>${controls}`;
+ const stateLabel=filter==="all"?"Todas":states[statusKeys.indexOf(filter)];
+ const dayLabel=showingAllDays()?"Todos os dias":relativeDayLabel(day,queueDates())||dateText(day,{day:"2-digit",month:"2-digit"});
+ return `<div class="queuehead phone-queuehead">
+  <div>${heading}<span id="queueSelection">${stateLabel} · ${esc(dayLabel)}</span></div>
+  <button type="button" class="btn" id="queueFilterToggle" aria-expanded="false" aria-controls="queueFilters" aria-describedby="queueSelection">${icon("filter",21)} Filtros ${icon("chev",16)}</button>
+  ${controls}</div>`;
 }
+const openQueueFilters=()=>$('#queueFilterToggle[aria-expanded="true"]');
+function closeQueueFilters(restoreFocus=false){
+ const toggle=openQueueFilters();
+ if(!toggle)return;
+ toggle.setAttribute("aria-expanded","false");
+ if(restoreFocus)toggle.focus({preventScroll:true});
+}
+function dismissQueueFilters(event){
+ if(!event.target.closest("#queueFilterToggle, #queueFilters"))closeQueueFilters();
+}
+document.addEventListener("focusin",dismissQueueFilters);
+document.addEventListener("keydown",event=>{
+ if(event.key==="Escape"&&openQueueFilters()){
+  event.preventDefault();
+  closeQueueFilters(true);
+ }
+});
 const handoffLabel=o=>o.sms||o.delivery==="Entrega"?"Confirmar entrega":"Confirmar levantamento";
 function avoidNote(o){
  return o.avoid.length?`<p class="avoid-note"><strong>Marisco a evitar</strong> · ${esc(o.avoid.join(", "))}</p>`:"";
@@ -629,20 +657,33 @@ function listContent(){
  return `${actions}<div class="list-tabs">${[["all","Todas"],...preparationStates.map(n=>[statusKeys[n],states[n]]),["entregue","Entregues"],["cancelada","Canceladas"]].map(([key,t])=>`<button data-list="${key}" aria-pressed="${key===listState}" class="${key===listState?"active":""}">${t}</button>`).join("")}</div><div class="order-table"><div class="table-row table-head"><span>Encomenda</span><span>Cliente</span><span>Hora prevista</span><span>Postos</span><span>Estado</span></div>${items.map(o=>`<div class="history-order"><button data-detail="${o.id}" class="table-row"><strong>${code(o.id)}</strong><span>${displayName(o.name)}</span><span>${esc(o.time)}<small>${o.sms?"SMS":esc(o.delivery)}</small></span><span>${Object.keys(o.tasks).map(k=>stations[k]).join(" + ")}</span><span>${o.cancelled?"Cancelada":o.handed?`<span class="delivered">${icon("check",14)} Entregue</span>`:statusPill(globalState(o))}</span></button>${trashButton(o.id)}</div>`).join("")||empty("Sem encomendas para estes critérios.")}</div>`;
 }
 function clientContent(){return `<section class="client-intro"><div><h2>Faça a sua encomenda</h2><p>Escolha uma barca, peixe ou marisco para levantar na loja ou receber por entrega.</p>${button("bag","Começar encomenda","new","primary")}</div></section>`;}
+function queueTotal(pending){
+ return pending.length+orders.filter(o=>!o.cancelled&&!o.handed&&o.tasks[station]!==undefined).length;
+}
 function render(){
  if(!teamSession)return;
  main.classList.toggle("order-queue",page==="encomendas");
  const focusedDay=document.activeElement?.dataset.queueDay;
+ const focusedToggle=document.activeElement?.id==="queueFilterToggle";
  $("#pendingOrders").hidden=(!pendingOrders.length&&!pendingRemovals.length)||page==="cliente";
  document.title=(page==="encomendas"?"Encomendas":page==="cliente"?"Cliente":"Histórico")+" · Delicias do Mar";
  document.querySelectorAll("[data-nav]").forEach(a=>{a.classList.toggle("active",a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  const pending=page==="encomendas"?pendingCards():[];
- const total=page==="encomendas"?pending.length+orders.filter(o=>!o.cancelled&&!o.handed&&o.tasks[station]!==undefined).length:orders.length;
+ const total=page==="encomendas"?queueTotal(pending):orders.length;
  main.innerHTML=header()+(page==="cliente"?clientContent():(page==="encomendas"&&!focusMode?stationCards():"")+toolbar(total)+`<div id="results">${page==="encomendas"?boardContent(pending):listContent()}</div>`)+`<footer><span>Delicias do Mar <b>·</b> Loulé</span><span>${icon("waves",19)} Central de encomendas</span></footer>`;
  alignStationControls();updateClock();renderSync();
  if(focusedDay)main.querySelector(`[data-queue-day="${focusedDay}"]`)?.focus({preventScroll:true});
+ if(focusedToggle)$("#queueFilterToggle")?.focus({preventScroll:true});
 }
-function rerenderResults(){const el=$("#results");if(el)el.innerHTML=page==="encomendas"?boardContent():listContent();renderSync();}
+function rerenderResults(){
+ const el=$("#results");
+ if(el&&page==="encomendas"){
+  const pending=pendingCards();
+  main.querySelector(".queue-title .total").textContent=queueTotal(pending);
+  el.innerHTML=boardContent(pending);
+ }else if(el)el.innerHTML=listContent();
+ renderSync();
+}
 function clearDayResults(){
  ++serial;fetchDay=null;lastAcceptedSms=null;orders=[];loaded=false;synced=false;
 }
@@ -1246,7 +1287,7 @@ document.addEventListener("change",e=>{
   smsChoices.set(id,choice);
   return;
  }
- if(t.id==="orderDay"){setDay(t.value);return;}
+ if(t.id==="orderDay"){closeQueueFilters(true);setDay(t.value);return;}
  if(quick&&t.dataset.qf==="o.delivery"){quick.delivery=t.value;drawQuick();return;}
  if(quick&&t.dataset.qf==="i.cut")setQuickCut(t.value);
 
@@ -1278,6 +1319,7 @@ document.addEventListener("submit",e=>{
  }
 });
 document.addEventListener("click",async e=>{
+ dismissQueueFilters(e);
  const picker=e.target.closest("#quizForm .field,#qOrderForm .field,#counterForm .counter-schedule .field,.sms-schedule label")?.querySelector('input[type="date"],input[type="time"]');
  if(picker?.showPicker){try{picker.focus();picker.showPicker();e.preventDefault();return;}catch{/* Preferência nativa do navegador. */}}
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
@@ -1307,12 +1349,22 @@ document.addEventListener("click",async e=>{
   return;
  }
  if(b.dataset.station){selectStation(b.dataset.station);return;}
+ if(b.id==="queueFilterToggle"){
+  b.setAttribute("aria-expanded",String(!openQueueFilters()));
+  return;
+ }
  if(b.dataset.queueDay){
+  closeQueueFilters(true);
   if(b.dataset.queueDay==="all"){setDay(null);return;}
   const today=dayNow(),live=b.dataset.queueDay==="today";
   setDay(live?today:shiftDay(today,1),live);return;
  }
- if(b.dataset.filter){filter=b.dataset.filter;render();document.querySelector(`[data-filter="${filter}"]`).focus();return;}
+ if(b.dataset.filter){
+  closeQueueFilters(true);
+  filter=b.dataset.filter;render();
+  if(!$("#queueFilterToggle"))document.querySelector(`[data-filter="${filter}"]`).focus();
+  return;
+ }
  if(b.dataset.list){listState=b.dataset.list;rerenderResults();return;}
  if(b.hasAttribute("data-quick-undo")){
   if(busy||!synced)return;

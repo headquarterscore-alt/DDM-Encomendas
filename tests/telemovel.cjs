@@ -76,9 +76,63 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   for(const action of [ticket.getByRole('button',{name:'Pronta',exact:true}),button('Nova encomenda')]) {
    assert.ok((await action.boundingBox()).height >= 56,'Ação principal demasiado pequena no telemóvel');
   }
+  const filters = p.locator('.queuehead').getByRole('button',{name:/^Filtros/});
+  const bar = p.locator('.queue-filterbar');
+  const checkFilters = async open => {
+   assert.equal(await filters.getAttribute('aria-expanded'),String(open));
+   assert.equal(await bar.isVisible(),open);
+  };
   await button('Modo posto em ecrã inteiro').tap();
   assert.ok(await nav('Histórico').isHidden());
+  for (const size of [{width:390,height:844},{width:844,height:390},{width:568,height:320},{width:320,height:568}]) {
+   await p.setViewportSize(size);
+   await checkFilters(false);
+   assert.ok((await filters.boundingBox()).height >= 56);
+   await checkLayout(p,'Filtros fechados '+size.width);
+   const queueTop = (await p.locator('.board').boundingBox()).y;
+   await filters.tap();
+   await checkFilters(true);
+   const menu = await bar.boundingBox();
+   assert.ok(menu.y + menu.height <= size.height,'O menu tem de caber no ecrã');
+   assert.equal((await p.locator('.board').boundingBox()).y,queueTop,'O menu não deve deslocar os cartões');
+   for (const label of ['Todas','Por preparar','Prontas','Todos os dias','Hoje','Amanhã']) {
+    assert.ok((await button(label).boundingBox()).height >= 56,label);
+   }
+   assert.ok(await p.getByLabel('Dia das encomendas').isVisible());
+   await checkLayout(p,'Filtros abertos '+size.width);
+   await p.keyboard.press('Escape');
+   await checkFilters(false);
+   assert.ok(await filters.evaluate(el=>document.activeElement===el));
+  }
+  await filters.tap();
+  await p.locator('.queue-title').tap();
+  await checkFilters(false);
+  await filters.tap();
+  await button('Prontas').tap();
+  await checkFilters(false);
+  assert.equal(await p.locator('#queueSelection').textContent(),'Prontas · Hoje');
+  assert.ok(await ticket.isHidden());
+  await filters.tap();
+  await p.getByLabel('Dia das encomendas').fill('2037-01-21');
+  await checkFilters(false);
+  assert.equal(await p.locator('#queueSelection').textContent(),'Prontas · 21/01');
+  await p.getByText('Ligado',{exact:true}).waitFor();
+  await filters.tap();
+  await button('Todos os dias').tap();
+  await checkFilters(false);
+  await p.getByText('Ligado',{exact:true}).waitFor();
+  await filters.tap();
+  for (const label of ['Prontas','Todos os dias']) assert.equal(await button(label).getAttribute('aria-pressed'),'true');
+  await button('Todas').tap();
+  await checkFilters(false);
+  await ticket.locator('.ticket-deadline time').filter({hasText:'Hoje'}).waitFor();
+  await filters.tap();
   await button('Sair do modo posto').tap();
+  assert.ok(await filters.isHidden());
+  assert.ok(await bar.isVisible());
+  assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'true');
+  await button('Hoje').tap();
+  await ticket.waitFor();
   await button('Nova encomenda').tap();
   const namePad = p.locator('#counterNamePad canvas');
   assert.ok((await namePad.boundingBox()).height >= 56,'Área de escrita do nome no telemóvel');
@@ -131,7 +185,7 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   await p.setViewportSize({width:320,height:380});
   await checkLayout(p,'Contacto e horário');
   await close();
-  console.log('PASS: login, navegação, folha manuscrita, catálogo, histórico e questionário em telemóvel tátil');
+  console.log('PASS: login, navegação, filtros de ecrã inteiro, folha manuscrita, catálogo, histórico e questionário em telemóvel tátil');
  } finally {
   await context.close();
  }

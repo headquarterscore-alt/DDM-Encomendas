@@ -116,6 +116,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
   assert.ok(barcas.url().endsWith('#encomendas/barcas'),'legacy shortcut redirected');
   await barcas.setViewportSize({width:390,height:900});
   for(const [index,label] of ['Por preparar','Prontas'].entries()){
+   await barcas.getByRole('button',{name:'Filtros',exact:true}).click();
    await barcas.getByRole('button',{name:label,exact:true}).click();
    assert.deepEqual(await barcas.locator('.lane:visible h3').allTextContents(),[label]);
    assert.equal(await card(barcas).count(),index===1?1:0);

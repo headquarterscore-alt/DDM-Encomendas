@@ -212,7 +212,14 @@ async function run(browser) {
   await Promise.all(devices.map(({page}) => page.locator('.ticket-deadline time').first().waitFor()));
   await queues(60);
   await measurePolling(devices);
-  if (realtime) await checkMidRead(devices[1]);
+  if (realtime) {
+    await button(phone, 'Modo posto em ecrã inteiro').tap();
+    await button(phone, 'Filtros').tap();
+    await checkMidRead(devices[1]);
+    await card(phone,81).getByText('Cliente atualizado',{exact:true}).waitFor({timeout:2500});
+    assert.ok(await button(phone, 'Todos os dias').isVisible(), 'A sincronização fechou os filtros');
+    await button(phone, 'Sair do modo posto').tap();
+  }
 
   // Variar o momento da confirmação dentro do intervalo de atualização.
   await wait(Number(process.env.DDM_PAUSE_MS || 0));

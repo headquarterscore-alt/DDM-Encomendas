@@ -11,6 +11,45 @@
 .queue-days [aria-pressed="true"] { color: white; background: var(--navy); border-color: var(--navy); }
 .queue-days .date-pick:focus-within { outline: 2px solid var(--navy); outline-offset: 2px; }
 
+/* In phone focus mode the two groups share one disclosure next to the queue title. */
+.phone-queuehead { position: relative; flex-wrap: nowrap; gap: 6px; }
+#queueSelection { display: block; margin-top: 3px; font-size: 13px; font-weight: 600; color: #355969; }
+#queueFilterToggle {
+  min-height: 56px; padding: 0 12px; flex: none; gap: 7px;
+  font-size: 16px; border-radius: 10px; color: #185661; border-color: #b6cbd0;
+}
+#queueFilterToggle[aria-expanded="true"] { background: #185661; border-color: #185661; color: white; }
+#queueFilterToggle[aria-expanded="true"] .ico:last-child { transform: rotate(180deg); }
+#queueFilterToggle[aria-expanded="false"] + .queue-filterbar { display: none; }
+.phone-queuehead .queue-filterbar {
+  position: absolute; z-index: 3; right: 0; top: calc(100% + 6px);
+  display: grid; width: min(100%, 400px); gap: 10px; padding: 10px;
+  background: white; border: 1px solid #c6d7dc; border-radius: 14px; box-shadow: 0 6px 24px #102c4126;
+}
+.phone-queuehead .queue-filters, .phone-queuehead .queue-days {
+  display: grid; gap: 6px; grid-template-columns: minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);
+}
+.phone-queuehead .queue-days {
+  margin: 0; padding-top: 10px; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0,1fr));
+}
+.phone-queuehead .queue-filterbar :is(.btn,.date-pick) {
+  min-height: 56px; padding: 3px; white-space: normal; text-align: center; border-radius: 8px; font-size: 14px;
+}
+.phone-queuehead .queue-days:not(:has([aria-pressed="true"])) .date-pick { background: var(--navy); color: white; }
+.phone-queuehead + #results .filtered-out { display: none; }
+
+/* A landscape phone has room for a single header row, but very little height. */
+@media (min-width: 550px) and (max-height: 500px) {
+  .order-queue:has(.phone-queuehead) .pagehead.station-header {
+    display: flex; flex-wrap: nowrap; gap: 8px; padding-block: 4px; margin-bottom: 6px;
+  }
+  .order-queue:has(.phone-queuehead) .header-date { font-size: 15px; white-space: normal; }
+  .order-queue:has(.phone-queuehead) .header-clock { font-size: 20px; }
+  .order-queue:has(.phone-queuehead) .head-actions { width: auto; flex: none; flex-wrap: nowrap; }
+  .phone-queuehead .queue-filterbar { width: min(100%, 480px); }
+  .phone-queuehead .queue-days { grid-template-columns: 1.15fr .7fr .9fr 1.45fr; }
+}
+
 @media (min-width: 691px) {
   .queue-days { margin-inline-start: auto; }
 }
