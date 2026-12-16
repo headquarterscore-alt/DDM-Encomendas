@@ -66,6 +66,13 @@ module.exports = async function testOffline(browser,url,base) {
   await page.locator('.sync').filter({hasText:'Ligado'}).waitFor();
   owner=await page.evaluate(()=>JSON.parse(localStorage.getItem('ddm-equipa-auth')));
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  const cachedFiles=await page.evaluate(async()=>{
+   const keys=(await caches.keys()).filter(key=>key.startsWith('ddm-postos-'));
+   const requests=await Promise.all(keys.map(async key=>(await caches.open(key)).keys()));
+   return requests.flat().map(request=>new URL(request.url).pathname);
+  });
+  assert.equal(cachedFiles.filter(path=>path==='/marca.png').length,1);
+  assert.deepEqual(cachedFiles.filter(path=>/\.(css|js)$/.test(path)),[],'scripts e estilos já incluídos no HTML');
   online=false;await context.setOffline(true);
   await page.locator('.sync').filter({hasText:'Sem ligação'}).waitFor();
 
@@ -88,7 +95,11 @@ module.exports = async function testOffline(browser,url,base) {
 
   await page.locator('[data-station="barcas"]').click();await click('Encomendar barca');
   await page.getByRole('slider').fill('5');await click('Continuar');await click('Refeição');
-  await click('Continuar');await click('Continuar');
+  await click('Continuar');
+  const photos=page.locator('.boat-options img');
+  assert.equal(await photos.count(),3);
+  await photos.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+  await click('Continuar');
   await writeOn(page,'[data-ink] canvas');
   await page.getByLabel('Hora',{exact:true}).fill('18:30');
   await click('Continuar');await confirmForm('#quizForm');
@@ -99,6 +110,7 @@ module.exports = async function testOffline(browser,url,base) {
   page=await context.newPage();
   await page.goto(url+'/#encomendas/barcas');
   await count(3);
+  await page.locator('.brand img').evaluate(image=>image.decode());
   assert.equal(await page.evaluate(()=>navigator.onLine),false);
   if(!await page.locator('#pendingOrders').evaluate(box=>box.open))await page.locator('#pendingOrders summary').click();
   assert.equal(await page.locator('#pendingOrders article').count(),3);

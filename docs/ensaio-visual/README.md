@@ -31,12 +31,21 @@ A 320 × 740, a navegação inferior começa aos 679 px. Antes tapava parte de �
 
 **O ensaio pode ficar separado da loja.** A produção e a pré-visualização usam o mesmo HTML e os mesmos estilos da fila. A página de ensaio usa uma base local fictícia e bloqueia ligações externas. A escolha Atual/Compacta vive no endereço de ensaio. A app instalada já guarda os recursos para reabrir sem rede e os pedidos por enviar ficam em IndexedDB, associados ao utilizador e ao identificador do envio. A comparação também foi reaberta offline. [Build](../../build.mjs) · [Cache da app](../../service-worker.template.js) · [Fila de envio](../../src/outbox.js)
 
-**O primeiro alvo de desempenho é a instalação no telemóvel.** O conjunto de produção preparado para uso offline nesta branch ocupa cerca de 2,02 MB antes da compressão HTTP. As três fotografias das barcas somam cerca de 607 kB e a página inicial ocupa cerca de 877 kB. O logótipo aparece embutido várias vezes no HTML. Vale medir uma primeira abertura com rede móvel e comparar fotografias otimizadas e uma única cópia do logótipo, mantendo as imagens disponíveis sem rede. Estes pesos vêm dos ficheiros compilados. O tempo de abertura em rede móvel ainda precisa de medição.
+**Primeira abertura no telemóvel.** A app passa a guardar o logótipo uma vez e deixa de descarregar à parte os estilos e o código já incluídos na página. Se só mudar a interface, a atualização reutiliza as três fotografias originais das barcas. O conjunto guardado para uso sem rede passa de 2,02 MB para 1,08 MB antes da compressão HTTP.
+
+| Chrome a 390 × 844 | Após a PR #34 | Com a otimização |
+| --- | ---: | ---: |
+| Dados transferidos até ficar disponível sem rede | 1,96 MB | 1,18 MB |
+| Ecrã de início de sessão visível | 1,04 s | 0,16 s |
+| App disponível sem rede | 4,57 s | 2,49 s |
+| Reabertura sem rede até ao início de sessão | 78 ms | 84 ms |
+
+Medianas de três aberturas por versão em perfis limpos, com servidor local, compressão gzip e rede simulada de 4 Mbit/s com 80 ms de latência. O ensaio usou a página de produção sem sessão iniciada. Os tempos excluem a autenticação e a leitura das encomendas da loja.
 
 **A sincronização merece um ensaio com volume.** A app tenta atualizar a fila a cada 3,5 segundos enquanto está visível. «Todos os dias» lê encomendas ativas em páginas de 100. Com um telemóvel e dois postos em simultâneo, vale medir os pedidos, bytes e tempo até uma alteração aparecer nos outros dispositivos antes de decidir se compensa alterar a sincronização. [Leitura da fila](../../src/app.js)
 
 ## Próximos ensaios, por ordem
 
 1. **Leitura à distância.** Na TV do posto, pedir a alguém para identificar cliente, hora e corte sem se aproximar. Em Barcas, fazer o mesmo com preço, tamanho e hora. Este ensaio distingue o tamanho de letra que funciona no PC daquele que funciona na loja.
-2. **Hora com contexto.** Em «Todos os dias», a encomenda das 15h de hoje aparece junto à das 11h30 de amanhã. Atualmente os cartões mostram só a hora. Experimentar «Hoje, 15h» e «Amanhã, 11h30» apenas quando há vários dias na fila e verificar se a equipa escolhe o pedido certo à primeira.
-3. **Arranque no telemóvel.** Medir a primeira abertura e a reabertura offline antes e depois de otimizar as imagens. Assim dá para saber se a melhoria chega a quem está a receber uma encomenda ao balcão.
+2. **Hora com contexto.** Em «Todos os dias», os cartões já mostram o dia junto à hora. Com a encomenda das 15h de hoje e a das 11h30 de amanhã, verificar se a equipa escolhe o pedido certo à primeira.
+3. **Sincronização entre postos.** Criar uma encomenda no telemóvel e medir quanto tempo demora a aparecer nos dois postos com filas de diferentes tamanhos. Repetir depois de uma quebra de ligação e confirmar que o pedido só aparece uma vez.

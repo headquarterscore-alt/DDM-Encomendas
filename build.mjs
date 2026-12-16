@@ -17,18 +17,21 @@ const files = readdirSync(src, { recursive: true, withFileTypes: true })
 rmSync(dist, { recursive: true, force: true });
 cpSync(src, dist, { recursive: true });
 const template = readFileSync(resolve(project, 'service-worker.template.js'), 'utf8');
-const hash = createHash('sha256').update(template);
-for (const file of files) {
-  hash.update(file).update('\0').update(readFileSync(resolve(src, file)));
+// Both pages embed all their scripts and styles. Only the images and manifest
+// need separate offline entries. Keep the source URLs available in dist.
+const assets = files.filter(file => !/\.(?:html|css|js)$/.test(file));
+const assetHash = createHash('sha256');
+for (const file of assets) {
+  assetHash.update(file).update('\0').update(readFileSync(resolve(src, file)));
 }
+const assetVersion = 'ddm-postos-assets-' + assetHash.digest('hex').slice(0, 14);
+const hash = createHash('sha256').update(template).update(assetVersion);
 
-// Keep the start page self-contained for installed copies of the app.
 // Fail the build instead of publishing a broken page when a marker is missing.
 const must = (text, needle) => {
   if (!text.includes(needle)) throw new Error('Build interrompido: não encontrei ' + needle);
   return text;
 };
-const logo = 'data:image/png;base64,' + readFileSync(resolve(src, 'marca.png')).toString('base64');
 const styles=['estilo.css','telemovel.css','mobile-forms.css','rececao-sms.css','fila-compacta.css'];
 function inlineStyles(html){
  for(const file of styles){
@@ -37,7 +40,8 @@ function inlineStyles(html){
  }
  return html;
 }
-let page = inlineStyles(must(read('index.html'),'./marca.png')).replaceAll('./marca.png',logo);
+const layout = inlineStyles(must(read('index.html'),'./marca.png'));
+let page = layout;
 for (const file of ['app.js', 'install.js']) {
   const tag = '<script type="module" src="./' + file + '"></script>';
   must(page, tag);
@@ -60,7 +64,7 @@ if(hasReview){
    builder.onResolve({filter:/team-auth\.js$/},()=>({path:resolve(project,'preview/folha-session.js')}));
   }}]});
  const inboxCss=readFileSync(resolve(project,'preview/recebidos.css'),'utf8');
- let review=inlineStyles(read('index.html')).replace('</head>',()=>'<style>'+inboxCss+'</style></head>').replaceAll('./marca.png',logo)
+ let review=layout.replace('</head>',()=>'<style>'+inboxCss+'</style></head>')
   .replace('<script type="module" src="./install.js"></script>','')
   .replace('<script type="module" src="./app.js"></script>',()=>'<script type="module">'+demo.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
  review=review.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">');
@@ -69,10 +73,12 @@ if(hasReview){
 }
 const version = 'ddm-postos-' + hash.digest('hex').slice(0, 14);
 must(template, '__DDM_CACHE__');
+must(template, '__DDM_ASSET_CACHE__');
 must(template, '"__DDM_ASSETS__"');
 const worker = template.replace('__DDM_CACHE__', version)
+  .replace('__DDM_ASSET_CACHE__', assetVersion)
   .replace('"__DDM_REVIEW__"', String(hasReview))
-  .replace('"__DDM_ASSETS__"', () => JSON.stringify(files.filter(file => file !== "index.html")));
+  .replace('"__DDM_ASSETS__"', () => JSON.stringify(assets));
 writeFileSync(resolve(dist, 'sw.js'), worker);
 writeFileSync(resolve(dist, 'index.html'), page);
 console.log('App preparada em dist/ (' + version + ').');
