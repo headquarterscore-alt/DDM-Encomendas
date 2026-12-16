@@ -35,6 +35,11 @@
 .fila-compacta .order-queue .ticket-product { padding-block: 10px; }
 .fila-compacta .order-queue .bancada-ticket .ticket-deadline strong { color: #235662; font-size: 17px; }
 
+/* Keep the day and time together if the fulfilment label needs its own line. */
+.ticket-deadline:has(time) { flex-wrap: wrap; row-gap: 4px; }
+.ticket-deadline time { font-size: 16px; font-weight: 650; color: #235662; letter-spacing: 0; }
+.ticket-deadline:has(time) strong { white-space: nowrap; }
+
 /* Wide counters have room for the station, date, clock and actions on one line. */
 @media (min-width: 1150px) {
   .fila-compacta .order-queue:has(.stations) {

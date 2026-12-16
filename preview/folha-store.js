@@ -6,6 +6,10 @@ const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
 export const orderDemo=["dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
+// Start the date comparison with both days visible, respecting subsequent filter choices.
+if(orderDemo==="dias"&&query.get("fila")==="todos"&&localStorage.getItem("ddm-fila-todos-os-dias")===null){
+ localStorage.setItem("ddm-fila-todos-os-dias","true");
+}
 export const storageKey=smsDemo?smsKey:offlineTrashDemo?"ddm-preview-folhas-caixote-offline-v1":orderDemo?`ddm-preview-${orderDemo}-v1`:"ddm-preview-folhas-v1";
 export const testingConnection=trashDemo||offlineTrashDemo||query.get("rede")==="teste";
 export const connectionKey=offlineTrashDemo?"ddm-caixote-offline-ligacao":"ddm-preview-offline";

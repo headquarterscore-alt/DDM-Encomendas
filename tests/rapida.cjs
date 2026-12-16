@@ -228,6 +228,14 @@ module.exports=async function testQuick(browser,url,base){
   await timed.getByRole('button',{name:'Ampliar folha'}).click();
   assert.equal(await reader.locator('.modal-head p').innerText(),'18:00');
   await click('Fechar');
+  await click('Todos os dias');
+  assert.equal(await card.locator('.ticket-deadline strong').innerText(),'Hoje');
+  assert.equal(await subtitle.locator('strong').innerText(),'Hoje · 18:00');
+  await openSheet.click();
+  assert.equal(await reader.locator('.modal-head p').innerText(),'Hoje');
+  await click('Fechar');
+  await click('Hoje');
+  assert.equal(await card.locator('.ticket-deadline').count(),0);
   await plus.click();await writeOn('#counterNamePad canvas');await writeOn('#counterOrderPad canvas');await click('Guardar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
   assert.ok(rows.at(-1).customer_name.startsWith('ddm-ink:'));
