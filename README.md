@@ -29,6 +29,8 @@ Cria um ramo para a alteração e abre um pull request. Abre a pré-visualizaç�
 
 Para gerar a pasta publicável localmente, usa Node.js 22.12 ou superior e executa `npm ci` e `npm run build`. Os ficheiros para editar ficam em `src`. Cada alteração ao conteúdo gera uma nova versão da cache da app.
 
+Para ensaiar o telemóvel e os dois postos com 100 encomendas fictícias, usa `npm run test:sync`. [Resultados, capturas e instruções do ensaio local](docs/sincronizacao/README.md)
+
 ## Modo posto tátil
 
 Seleciona **Peixe-Marisco** ou **Barcas** e ativa o botão **Modo posto** no cabeçalho. O posto e o modo ficam guardados neste navegador/dispositivo, incluindo ao reabrir a app pelo endereço inicial. Os atalhos específicos da app escolhem e guardam o posto indicado. Sair do ecrã inteiro do navegador mantém o modo posto; o botão da app permite sair desse modo. Num dispositivo novo, abre o Posto 1 · Peixe-Marisco. O identificador interno `bancada` mantém os atalhos e preferências existentes compatíveis.

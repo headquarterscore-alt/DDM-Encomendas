@@ -42,10 +42,10 @@ A 320 × 740, a navegação inferior começa aos 679 px. Antes tapava parte de �
 
 Medianas de três aberturas por versão em perfis limpos, com servidor local, compressão gzip e rede simulada de 4 Mbit/s com 80 ms de latência. O ensaio usou a página de produção sem sessão iniciada. Os tempos excluem a autenticação e a leitura das encomendas da loja.
 
-**A sincronização merece um ensaio com volume.** A app tenta atualizar a fila a cada 3,5 segundos enquanto está visível. «Todos os dias» lê encomendas ativas em páginas de 100. Com um telemóvel e dois postos em simultâneo, vale medir os pedidos, bytes e tempo até uma alteração aparecer nos outros dispositivos antes de decidir se compensa alterar a sincronização. [Leitura da fila](../../src/app.js)
+**Sincronização com 100 encomendas.** No [ensaio local com três sessões](../sincronizacao/README.md), as duas filas receberam o pedido misto em menos de três segundos nas três medições. Com 100 encomendas ativas em «Todos os dias», os três ecrãs fizeram nove consultas a cada 3,5 segundos, mesmo sem alterações. [Leitura da fila](../../src/app.js)
 
 ## Próximos ensaios, por ordem
 
 1. **Leitura à distância.** Na TV do posto, pedir a alguém para identificar cliente, hora e corte sem se aproximar. Em Barcas, fazer o mesmo com preço, tamanho e hora. Este ensaio distingue o tamanho de letra que funciona no PC daquele que funciona na loja.
 2. **Hora com contexto.** Em «Todos os dias», os cartões já mostram o dia junto à hora. Com a encomenda das 15h de hoje e a das 11h30 de amanhã, verificar se a equipa escolhe o pedido certo à primeira.
-3. **Sincronização entre postos.** Criar uma encomenda no telemóvel e medir quanto tempo demora a aparecer nos dois postos com filas de diferentes tamanhos. Repetir depois de uma quebra de ligação e confirmar que o pedido só aparece uma vez.
+3. **Sincronização na loja.** Repetir o ensaio com os aparelhos físicos e a rede da loja. Medir a diferença entre pedidos de catálogo e folhas manuscritas antes de alterar a forma de atualizar a fila.

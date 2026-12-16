@@ -28,7 +28,8 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+server.address().port;
- const browser=await chromium.launch({...(process.env.DDM_BROWSER?{channel:process.env.DDM_BROWSER}:{}),headless:true});
+ const browser=await chromium.launch({...(process.env.DDM_BROWSER?{channel:process.env.DDM_BROWSER}:{}),headless:true,
+  args:live?[]:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
  const contexts=await Promise.all([browser.newContext({viewport:{width:1440,height:1100},serviceWorkers:'block'}),browser.newContext({viewport:{width:1440,height:1100},serviceWorkers:'block'})]);
  const errors=[];
  try{
