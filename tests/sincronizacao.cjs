@@ -5,14 +5,17 @@ const {readFileSync, mkdirSync} = require('node:fs');
 const {resolve} = require('node:path');
 const {setTimeout: wait} = require('node:timers/promises');
 const {chromium} = require('playwright');
-const {prepareSession} = require('./auth.cjs');
+const {prepareSession, fixtureSession} = require('./auth.cjs');
 const {loja, id} = require('./loja-simulada.cjs');
+const {canalSimulado} = require('./canal-simulado.cjs');
 
 const root = resolve(__dirname, '..');
 const api = readFileSync(resolve(root, 'src/app.js'), 'utf8').match(/const base="([^"]+)"/)[1];
 const day = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Lisbon'}).format(new Date());
-const shop = loja(day);
 const errors = [];
+const realtime = !process.argv.includes('--sem-canal');
+const channel = canalSimulado(realtime, errors);
+const shop = loja(day, channel.notify);
 const button = (page, name) => page.getByRole('button', {name, exact:true});
 const card = (page, n) => page.locator('[data-order="'+id(n)+'"]');
 const server = createServer((req, res) => {
@@ -33,12 +36,15 @@ async function openDevice(browser, device, station) {
     viewport:phone ? {width:390,height:844} : {width:1440,height:900},
     isMobile:phone, hasTouch:true, timezoneId:'Europe/Lisbon'
   });
-  await prepareSession(context);
+  const session = fixtureSession();
+  await prepareSession(context, session);
+  await channel.install(context, device, session.access_token);
   const local = 'http://127.0.0.1:'+server.address().port;
   let offline = false;
   async function setOffline(value) {
     // O Playwright consegue responder a pedidos intercetados mesmo sem rede.
     offline = value;
+    await channel.disconnect(device, value);
     await context.setOffline(value);
   }
   await context.route('**/*', async route => {
@@ -63,7 +69,7 @@ async function openDevice(browser, device, station) {
 }
 
 async function checkQueue({page, station}, count) {
-  const expected = shop.rows.filter(row => row.status === 'ativa' &&
+  const expected = shop.rows.filter(row => row.status === 'ativa' && !row.trashed_at &&
     row.station_tasks.some(task => task.station === station)).map(row => row.id);
   assert.equal(expected.length, count);
   await page.waitForFunction(n => document.querySelectorAll('[data-order]').length === n, count);
@@ -72,6 +78,17 @@ async function checkQueue({page, station}, count) {
 }
 
 async function measurePolling(devices) {
+  if (realtime) {
+    // Deixar terminar a leitura inicial e a verificação feita ao entrar no canal.
+    await wait(800);
+    assert.deepEqual(errors, []);
+    assert.equal(channel.members.size, devices.length, 'Os três aparelhos devem ter subscrito o canal');
+    const start = shop.reads.length;
+    await wait(7000);
+    assert.deepEqual(shop.reads.slice(start), [], 'Consultas redundantes com a fila parada');
+    console.log('PASS: três dispositivos ligados, zero leituras HTTP em 7 s sem alterações.');
+    return;
+  }
   // Três leituras completas sem intervenção, incluindo a página vazia após a 100.ª linha.
   const start = shop.reads.length;
   const reads = device => shop.reads.slice(start).filter(r => r.device === device);
@@ -87,6 +104,53 @@ async function measurePolling(devices) {
     console.log(device, {intervaloMs:(ends[2].at-ends[0].at)/2, leituras:sample.length/2,
       bytesJSON:perCycle('bytes'), bytesGzipEstimados:perCycle('gzip')});
   }
+}
+
+async function checkMidRead(fish) {
+  // A alteração ao pedido 81 chega depois de a primeira página já ter sido lida.
+  const secondPage = fish.page.waitForRequest(request =>
+    new URL(request.url()).searchParams.get('id') === 'gt.'+id(100), {timeout:2500});
+  channel.notify();
+  await secondPage;
+  const start = shop.reads.length;
+  shop.rows[80].customer_name = 'Cliente atualizado';
+  for (let i=0; i<5; i++) channel.notify();
+  await card(fish.page,81).getByText('Cliente atualizado',{exact:true}).waitFor({timeout:2500});
+  const reads = shop.reads.slice(start).filter(r => r.device === fish.device && r.path === 'orders' && !r.cursor);
+  assert.equal(reads.length, 1, 'Os cinco avisos deviam provocar uma única releitura');
+  console.log('PASS: cinco avisos durante a paginação, uma releitura com a alteração mais recente.');
+}
+
+async function checkRemoteChanges([phone, fish, boats]) {
+  await card(phone.page,102).locator('[data-trash-order]').tap();
+  await phone.page.locator('[data-trash-confirm]').tap();
+  await Promise.all([fish,boats].map(({page}) => card(page,102).waitFor({state:'detached', timeout:2500})));
+  assert.ok(shop.rows[101].trashed_at);
+  await Promise.all([phone,fish,boats].map(device => checkQueue(device, 60)));
+  console.log('PASS: o caixote no telemóvel retirou o pedido dos dois postos pelo canal.');
+
+  // Cortar só o WebSocket de Peixe-Marisco. A API HTTP continua disponível.
+  await channel.disconnect(fish.device, true);
+  const start = shop.reads.length;
+  const polls = () => shop.reads.slice(start).filter(r => r.device === fish.device && r.path === 'orders' && !r.cursor);
+  for (let i=0; i<120 && polls().length<3; i++) await wait(100);
+  const reads = polls();
+  assert.ok(reads.length >= 3, 'A leitura periódica não retomou após a quebra do canal');
+  const interval = reads.at(-1).at - reads.at(-2).at;
+  assert.ok(interval > 2500 && interval < 4500, 'Intervalo de recuperação inesperado: '+interval);
+  await card(boats.page,81).locator('[data-advance]').tap();
+  await card(fish.page,81).locator('.other-station').filter({hasText:'Pronta'}).waitFor({timeout:5500});
+  assert.ok(!channel.members.has(fish.device));
+  console.log('PASS: Peixe-Marisco recebeu a alteração de Barcas sem canal. Intervalo HTTP (ms)', interval);
+  await channel.disconnect(fish.device, false);
+  await fish.page.locator('.sync[title^="Tempo real"]').waitFor({timeout:20000});
+  assert.ok(channel.members.has(fish.device));
+  await fish.page.route(api+'/auth/v1/logout**', route=>route.fulfill({status:204}));
+  await fish.page.locator('#signOut').click();
+  await fish.page.getByRole('heading',{name:'Inicia sessão'}).waitFor();
+  for (let i=0; i<20 && channel.members.has(fish.device); i++) await wait(100);
+  assert.ok(!channel.members.has(fish.device), 'O canal ficou aberto depois de terminar sessão');
+  console.log('PASS: o canal recuperou automaticamente e fechou ao terminar a sessão.');
 }
 
 async function submitMixed(page, name) {
@@ -148,6 +212,7 @@ async function run(browser) {
   await Promise.all(devices.map(({page}) => page.locator('.ticket-deadline time').first().waitFor()));
   await queues(60);
   await measurePolling(devices);
+  if (realtime) await checkMidRead(devices[1]);
 
   // Variar o momento da confirmação dentro do intervalo de atualização.
   await wait(Number(process.env.DDM_PAUSE_MS || 0));
@@ -156,6 +221,7 @@ async function run(browser) {
   ]);
   const online = arrivals.map(t => t-confirmed);
   assert.ok(online.every(t => t >= 0));
+  if (realtime) assert.ok(online.every(t => t < 2500), 'O cartão não chegou antes do ciclo periódico: '+online);
   console.log('Confirmação → cartão na fila (ms)', {peixe:online[0], barcas:online[1]});
   await queues(61);
   assert.equal(shop.attempts.length, 1);
@@ -206,6 +272,7 @@ async function run(browser) {
   assert.equal(shop.rows.length,102);
   assert.deepEqual(shop.attempts.map(a=>a.id), [id(101),id(102),id(102)]);
   assert.equal(shop.attempts[1].token, shop.attempts[2].token);
+  if (realtime) await checkRemoteChanges(devices);
   assert.deepEqual(errors, []);
   console.log('PASS: 100 iniciais, 1 mista entregue, 1 mista recuperada após resposta perdida, sem duplicados.');
 }

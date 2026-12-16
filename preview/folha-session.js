@@ -168,6 +168,7 @@ export function teamAuth(_base,_publicKey,onChange){
  const banner=document.createElement("aside");
  banner.className="review-banner";banner.textContent="Pré-visualização · Pedidos só neste navegador";
  const query=new URLSearchParams(location.search);
+ if(query.get("dupla")==="1"&&window.parent!==window)document.body.classList.add("review-pair");
  if(orderDemo==="dias"&&query.get("visual")==="teste")addLayoutComparison(banner,query);
  document.body.prepend(banner);
  if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});

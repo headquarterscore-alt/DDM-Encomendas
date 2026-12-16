@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'">
+  <title>Dois postos · Delícias do Mar</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#e5efee; color:#0e2d43; font:16px/1.45 system-ui,sans-serif }
+    header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 24px; padding:12px 20px; background:white }
+    h1 { margin:0; font-size:20px }
+    p { margin:0 }
+    small { color:#415d6e }
+    main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:12px; max-width:1420px; margin:auto }
+    iframe { width:100%; height:calc(100dvh - 116px); min-height:650px; border:1px solid #c3d6d7; border-radius:12px; background:white }
+    @media (max-width:800px) { main { grid-template-columns:100%; padding:6px } header { padding:10px 12px } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ensaio dos dois postos</h1>
+    <p>Toca em <b>Aceitar</b> num posto e depois em <b>Pronta</b> nos dois. Para repetir, usa <b>Simular SMS</b>.</p>
+    <small>Simulação neste navegador, sem ligação à loja.</small>
+  </header>
+  <main>
+    <iframe title="Peixe-Marisco" src="./experimentar.html?pedido=misto&amp;dupla=1#encomendas/bancada"></iframe>
+    <iframe title="Barcas" src="./experimentar.html?pedido=misto&amp;dupla=1#encomendas/barcas"></iframe>
+  </main>
+</body>
+</html>

@@ -12,6 +12,7 @@
     "playwright": "1.62.1"
   },
   "dependencies": {
-    "@supabase/auth-js": "2.119.2"
+    "@supabase/auth-js": "2.119.2",
+    "@supabase/realtime-js": "2.119.2"
   }
 }

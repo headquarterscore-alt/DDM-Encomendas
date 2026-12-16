@@ -8,7 +8,7 @@ const fish = {category:'peixe_fresco', product:'Robalo', quantity:4, unit:'kg', 
 const boat = {category:'barcas', product:'Barca média', quantity:1, unit:'un', budget:120,
   barca_size:'media', meal_type:'refeicao', people:6};
 
-function loja(day) {
+function loja(day, notify) {
   const rows = [], attempts = [], reads = [];
   function create({items, ...fields}) {
     const n = rows.length + 1;
@@ -34,9 +34,9 @@ function loja(day) {
 
   function orders(query) {
     const cursor = query.get('id');
-    if (cursor?.startsWith('eq.')) return rows.filter(o => o.id === cursor.slice(3));
+    if (cursor?.startsWith('eq.')) return rows.filter(o => !o.trashed_at && o.id === cursor.slice(3));
     if (query.has('business_date')) {
-      return rows.filter(o => 'eq.'+o.business_date === query.get('business_date'));
+      return rows.filter(o => !o.trashed_at && 'eq.'+o.business_date === query.get('business_date'));
     }
     assert.equal(query.get('status'), 'eq.ativa');
     assert.equal(query.get('trashed_at'), 'is.null');
@@ -69,6 +69,7 @@ function loja(day) {
       const previous = rows.find(o => o.client_token === payload.client_token);
       const row = previous || create(payload);
       attempts.push({token:payload.client_token, id:row.id});
+      if (!previous) notify();
       // O primeiro envio após a quebra fica gravado, mas perde a resposta.
       if (!previous && row.id === id(102)) return route.abort('connectionreset');
       return route.fulfill({json:{id:row.id}});
@@ -82,6 +83,7 @@ function loja(day) {
       task.status = 'pronta';
       task.version++;
       row.history_version++;
+      notify();
       return route.fulfill({json:task});
     }
     if (path === 'rpc/change_order_status') {
@@ -91,7 +93,16 @@ function loja(day) {
       assert.ok(row.station_tasks.every(t => t.status === 'pronta'));
       row.status = 'entregue';
       row.history_version++;
+      notify();
       return route.fulfill({json:row});
+    }
+    if (path === 'rpc/trash_order') {
+      const row = rows.find(o => o.id === data.p_order_id);
+      assert.ok(row && !row.trashed_at);
+      row.trashed_at = new Date().toISOString();
+      row.history_version++;
+      notify();
+      return route.fulfill({json:{trashed:true}});
     }
     assert.fail('Pedido inesperado: '+path);
   }

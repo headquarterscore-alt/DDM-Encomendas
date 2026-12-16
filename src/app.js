@@ -8,6 +8,7 @@ import {splitSmsPreparation} from './linhas-sms.js';
 import {lisbonDay,shiftDay} from './datas.js';
 import "./mobile-menu.js";
 import {teamAuth} from './team-auth.js';
+import {queueFeed} from './tempo-real.js';
 import {decodeNameDrawing,encodeNameDrawing,openPad} from './handwriting.js';
 const smsPreview=typeof simulatedOrders==="undefined"?null:simulatedOrders;
 const stations = {bancada:"Peixe-Marisco",barcas:"Barcas"};
@@ -142,10 +143,12 @@ const deliveryQueue=orderDelivery({
 function showSession(next){
  const previous=teamSession?.user.id;
  teamSession=next;
+ updateFeed();
  document.body.classList.toggle("session-locked",!next);
  $("#loginPanel").hidden=!!next;$("#signOut").hidden=!next;
  if(previous===next?.user.id)return;
  filter="all";
+ clearTimeout(refreshTimer);refreshTimer=null;
  sessionEpoch++;serial++;fetchDay=null;orders=[];rawOrders.clear();refs.clear();loaded=false;synced=false;networkProblem=false;
  removedIds.clear();removedTokens.clear();trashTarget=null;
  inbox=[];inboxError="";inboxRetryAt=0;lastAcceptedSms=null;savingSms.clear();smsChoices.clear();
@@ -290,6 +293,22 @@ function selectStation(s){
 }
 
 let lastSync=0,fetchDay=null,networkProblem=false;
+let refreshTimer=null;
+const feed=smsPreview?null:queueFeed(base,publicKey,requestRefresh);
+function updateFeed(){
+ feed?.use(!document.hidden&&navigator.onLine?teamSession?.access_token||null:null);
+}
+// Coalesce bursts. If the event arrived during pagination or a write, read
+// again afterwards rather than discarding it or replacing the newer state.
+function requestRefresh(){
+ if(refreshTimer||!teamSession||document.hidden||!navigator.onLine)return;
+ refreshTimer=setTimeout(()=>{
+  refreshTimer=null;
+  if(document.hidden||!teamSession||!navigator.onLine)return;
+  if(busy||fetchDay)return requestRefresh();
+  void sync();
+ },75);
+}
 async function fetchInbox(){
  if(page!=="encomendas"||(!showingAllDays()&&day!==dayNow())||(smsPreview&&!smsPreview.smsDemo)||Date.now()<inboxRetryAt)return null;
  try{
@@ -341,7 +360,7 @@ async function sync(){
 function renderSync(){
  if(!teamSession)return;
  refreshDeadlines();
- document.querySelectorAll(".sync").forEach(el=>{el.classList.toggle("off",!synced);el.innerHTML=icon("wifi",18)+(synced?"Ligado":networkProblem?"Sem ligação":"A ligar");el.title=lastSync?"Última leitura às "+new Date(lastSync).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon"}):"Ligação à base de dados da equipa";});
+ document.querySelectorAll(".sync").forEach(el=>{el.classList.toggle("off",!synced);el.innerHTML=icon("wifi",18)+(synced?"Ligado":networkProblem?"Sem ligação":"A ligar");el.title=(synced&&feed?.active()?"Tempo real · ":"")+(lastSync?"Última leitura às "+new Date(lastSync).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon"}):"Ligação à base de dados da equipa");});
  const b=document.getElementById("networkStatus");
  b.hidden=!networkProblem;b.querySelector("span").textContent="Podes continuar a registar encomendas neste aparelho.";
  document.querySelectorAll("[data-advance],[data-task],[data-handoff],[data-confirm],[data-quick-undo],#historyConfirm button[type=submit]").forEach(el=>{el.disabled=busy||!synced;});
@@ -1372,9 +1391,13 @@ dialog.addEventListener("close",()=>{if(!dialog.open){
  detailId=null;dialogMode="";trashTarget=null;
 }});
 // O modo posto mantém-se mesmo quando o navegador sai do ecrã inteiro.
-window.addEventListener("hashchange",route);window.addEventListener("online",sync);
-window.addEventListener("offline",()=>{++serial;synced=false;networkProblem=true;renderSync();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshQueueDay();sync();}});
+window.addEventListener("hashchange",route);
+window.addEventListener("online",()=>{updateFeed();void sync();});
+window.addEventListener("offline",()=>{feed?.use(null);++serial;fetchDay=null;synced=false;networkProblem=true;renderSync();});
+document.addEventListener("visibilitychange",()=>{
+ updateFeed();
+ if(!document.hidden){refreshQueueDay();sync();}
+});
 document.querySelector("#retrySync").onclick=sync;
 const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
  async onSaved(result){
@@ -1389,5 +1412,10 @@ const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,t
 });
 smsPreview?.onChange(()=>{if(page==="encomendas")render();void sync();});
 const auth=teamAuth(base,publicKey,showSession);
-setInterval(()=>{if(!document.hidden&&!busy)sync();},3500);
+// Keep short retries for a lost channel, failed reads and unconfirmed writes.
+setInterval(()=>{
+ if(document.hidden||busy||!teamSession||!navigator.onLine)return;
+ if(!feed?.active()||!synced||inboxError||pendingOrders.some(e=>!e.error)||pendingRemovals.some(e=>!e.error))void sync();
+},3500);
+setInterval(()=>{if(!document.hidden&&feed?.active())requestRefresh();},30000);
 setInterval(()=>{updateClock();refreshDeadlines();refreshQueueDay();},1000);
