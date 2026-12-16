@@ -404,15 +404,24 @@ function stationCards(){return `<div class="stations" role="group" aria-label="S
 <div class="station-art" aria-hidden="true"></div><div class="station-copy"><span class="station-num"><span class="tiny-rule"></span>POSTO 0${i+1}</span><strong>${title}</strong><span class="station-desc">${k==="barcas"?"Preparação das barcas":"Peixe, marisco e congelados"}</span></div><span class="station-state">${station===k?icon("check",13):""}</span></button>`).join("")}</div>`;}
 function statusPill(n){return `<span class="status-pill ${cls[n===2?2:0]}"><b></b>${n===2?"Pronta":"Por preparar"}</span>`;}
 const modeIcon=o=>o.delivery==="Entrega"?"truck":"shop";
+function queueDates(){
+ const today=dayNow();
+ return {today,tomorrow:shiftDay(today,1)};
+}
+function relativeDayLabel(date,{today,tomorrow}){
+ if(date===today)return "Hoje";
+ if(date===tomorrow)return "Amanhã";
+ return "";
+}
 function dayControls(queue){
- const today=dayNow(),tomorrow=shiftDay(today,1);
+ const dates=queueDates();
  const all=queue&&showingAllDays();
- const relative=day===today?"Hoje":day===tomorrow?"Amanhã":"";
+ const relative=relativeDayLabel(day,dates);
  let text=queue?"":relative;
  if(!all&&!relative)text=dateText(day,{day:"2-digit",month:queue?"2-digit":"short",timeZone:"Europe/Lisbon"});
  const picker=`<label class="date-pick" title="Escolher dia">${icon("calendar",18)}${esc(text)}${queue?"":icon("chev",13)}<input type="date" id="orderDay" aria-label="Dia das encomendas" value="${all?"":esc(day)}"></label>`;
  if(!queue)return picker;
- const choices=[["all","Todos os dias",all],["today","Hoje",!all&&day===today],["tomorrow","Amanhã",!all&&day===tomorrow]];
+ const choices=[["all","Todos os dias",all],["today","Hoje",!all&&day===dates.today],["tomorrow","Amanhã",!all&&day===dates.tomorrow]];
  const buttons=choices.map(([key,label,active])=>`<button type="button" class="btn" data-queue-day="${key}" aria-pressed="${active}">${label}</button>`).join("");
  return `<div class="queue-days" role="group" aria-label="Escolher dia da fila">${buttons}${picker}</div>`;
 }
@@ -471,12 +480,22 @@ function smsTicketText(order,originalOpen){
  return `<p class="sms-text sms-excerpt">${esc(excerpt)}</p>
  <details class="sms-original"${originalOpen?" open":""}><summary><span class="when-closed">Ver SMS original</span><span class="when-open">Ocultar SMS original</span></summary>${original}</details>`;
 }
-function orderCard(o,n,originalOpen){
+function queueSchedule(order,dates){
+ const time=order.sheet&&order.time==="Hora a combinar"?"":esc(order.time);
+ if(!showingAllDays())return time;
+ const [year,month,date]=order.day.split("-");
+ const calendarDate=year===dates.today.slice(0,4)?`${date}/${month}`:`${date}/${month}/${year}`;
+ const label=relativeDayLabel(order.day,dates)||calendarDate;
+ const dateTag=`<time datetime="${esc(order.day)}">${esc(label)}</time>`;
+ return time?`${dateTag} · ${time}`:dateTag;
+}
+function orderCard(o,n,originalOpen,dates){
  const lines=o.items.filter(i=>group(i)===station);
  const other=station==="barcas"?"bancada":"barcas";
+ const schedule=queueSchedule(o,dates);
  return `<article class="ticket ${cls[n]} ${station}-ticket${o.sms?" sms-ticket":""}${o.sheet?" counter-ticket":""}" data-order="${o.id}" aria-label="${esc(code(o.id)+" · "+(decodeNameDrawing(o.name)?"Nome manuscrito":o.name))}">${o.sheet?"":`<div class="ticket-top">${station==="barcas"?"":`<button class="ref" data-detail="${o.id}" aria-label="Abrir ${esc(code(o.id))}">${esc(code(o.id))}</button>`}${o.priority?`<span class="priority">${icon("flag",13)}Prioritária</span>`:""}${o.tasks[other]!==undefined?`<span class="mixed">Dois postos</span>`:""}</div>`}
  <div class="trash-heading"><button class="ticket-customer" data-detail="${o.id}"><strong>${displayName(o.name)}</strong></button>${trashButton(o.id)}</div>
- ${o.sheet&&o.time==="Hora a combinar"?"":`<div class="ticket-deadline"><strong>${esc(o.time)}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`}
+ ${schedule?`<div class="ticket-deadline"><strong>${schedule}</strong><span>${o.sms?"SMS":icon(modeIcon(o),18)+esc(o.delivery)}</span></div>`:""}
  <div class="ticket-products">${o.sms?smsTicketText(o,originalOpen):o.sheet?`<button class="counter-zoom" data-read-sheet="${o.id}" aria-label="Ampliar folha">${sheetImage(o.sheet)}</button>`:lines.map((i,index)=>station==="barcas"?`<div class="boat-line"><strong>${fmtQty(i.budget)} €</strong><div class="boat-title"><h4>${esc(label(i))}${i.qty>1?` × ${fmtQty(i.qty)}`:""}</h4>${index===0?boatContact(o):""}</div>${i.people?`<small>${partyLabel(i.people)}</small>`:""}${i.note?`<p class="product-note">${esc(i.note)}</p>`:""}</div>`:counterProduct(i)).join("")}</div>
  ${o.sheet?"":o.sms?contactActions(o):station==="barcas"?avoidNote(o):contactActions(o)}
  ${o.note&&!o.sheet&&!o.sms?`<p class="ticket-note">${esc(o.note)}</p>`:""}
@@ -563,6 +582,7 @@ function pendingCards(){
  return selected===null||selected===today?[...inbox.map(message=>smsCard(message,smsChoices.get(message.id),station,today,esc)),...local]:local;
 }
 function boardContent(pending=pendingCards()){
+ const dates=queueDates();
  const openOriginals=new Set(Array.from(main.querySelectorAll(`.${station}-ticket .sms-original[open]`),el=>el.closest("[data-order]").dataset.order));
  const shown=orders.filter(o=>!o.cancelled && (!o.handed||canUndo(o)) && o.tasks[station]!==undefined).sort(byTime);
  const lanes=preparationStates.map(n=>{
@@ -572,7 +592,7 @@ function boardContent(pending=pendingCards()){
   let message="Sem encomendas";
   if(!loaded)message=networkProblem?"Sem ligação. Verifica a ligação à internet.":"A ligar ao posto…";
   if(excluded)message="Fora do filtro";
-  const cards=row.map(o=>orderCard(o,n,openOriginals.has(o.id)));
+  const cards=row.map(o=>orderCard(o,n,openOriginals.has(o.id),dates));
   if(n===0&&!excluded)cards.unshift(...pending);
   return `<section class="lane ${cls[n]}${excluded?" filtered-out":""}">
    <div class="lane-head"><div><span class="state-dot"></span><h3>${title}</h3></div><span class="lane-count">${cards.length}</span></div>
@@ -580,8 +600,8 @@ function boardContent(pending=pendingCards()){
   </section>`;
  });
  const accepted=lastAcceptedSms?.order;
- const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${esc(smsScheduleLabel(accepted.day,accepted.time,dayNow()))}</small></div>${smsUndoButton(accepted)}</div>`:"";
- return `${inboxError&&(showingAllDays()||day===dayNow())?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
+ const receipt=accepted?`<div class="sms-acceptance"><div><strong>${esc(accepted.name)}</strong><small>Aceite · ${Object.keys(accepted.tasks).map(key=>stations[key]).join(" + ")} · ${esc(smsScheduleLabel(accepted.day,accepted.time,dates.today))}</small></div>${smsUndoButton(accepted)}</div>`:"";
+ return `${inboxError&&(showingAllDays()||day===dates.today)?`<p class="error" role="status">${esc(inboxError)}</p>`:""}${receipt}<div class="board">${lanes.join("")}</div>`;
 }
 function listContent(){
  const stateKey=o=>o.cancelled?"cancelada":o.handed?"entregue":statusKeys[globalState(o)];
@@ -621,9 +641,14 @@ function setDay(d,live=false){
  clearDayResults();render();sync();
 }
 function refreshQueueDay(){
- if(!teamSession||page!=="encomendas"||dialog.open||busy||document.hidden)return;
+ if(!teamSession||page!=="encomendas"||busy||document.hidden)return;
+ if(dialog.open&&(dialogMode!=="sheet-reader"||!showingAllDays()))return;
  const today=dayNow();
  if(lastClockDay===today)return;
+ if(dialog.open){
+  const order=findOrder(detailId);
+  if(order)panel.querySelector(".sheet-reader .modal-head p").innerHTML=queueSchedule(order,queueDates());
+ }
  const advance=followToday&&day===lastClockDay;
  lastClockDay=today;
  if(advance&&!showingAllDays()){setDay(today,true);return;}
@@ -730,9 +755,9 @@ function confirmHistory(o,action){
 function openSheetReader(order){
  if(!order?.sheet)return;
  detailId=order.id;
- const time=order.time==="Hora a combinar"?"":`<p>${esc(order.time)}</p>`;
+ const schedule=queueSchedule(order,queueDates());
  panel.innerHTML=`<section class="sheet-reader">
-  <header class="modal-head"><div><h2 id="dialog-title">${displayName(order.name)}</h2>${time}</div>
+  <header class="modal-head"><div><h2 id="dialog-title">${displayName(order.name)}</h2>${schedule?`<p>${schedule}</p>`:""}</div>
   <button type="button" class="btn" data-act="close">Fechar</button></header>
   <div class="sheet-reader-paper">${sheetImage(order.sheet)}</div></section>`;
  openDialog("sheet-reader");

@@ -1,15 +1,16 @@
 const assert = require('node:assert/strict');
-const {prepareSession} = require('./auth.cjs');
+const {prepareSession,fixtureSession} = require('./auth.cjs');
 
 module.exports = async function testReport(browser, url, base) {
  const context = await browser.newContext({viewport:{width:320,height:700},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  try {
-  await prepareSession(context);
-  const page = await context.newPage();
   // Use the last 18th so the current month and the last seven days have distinct fixtures.
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date());
   const anchor = new Date(today.slice(0,8)+'18T12:00:00Z');
   if (anchor.toISOString().slice(0,10) >= today) anchor.setUTCMonth(anchor.getUTCMonth()-1);
+  // Keep the mock session's one-hour expiry on the same clock as the report.
+  await prepareSession(context,fixtureSession(anchor.getTime()/1000+3600));
+  const page = await context.newPage();
   await page.clock.setFixedTime(anchor);
   const date = anchor.toISOString().slice(0,10), firstDay = date.slice(0,8)+'01';
   const previous = new Date(firstDay+'T12:00:00Z');

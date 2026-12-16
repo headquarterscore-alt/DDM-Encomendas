@@ -61,6 +61,7 @@ module.exports = async function testQueueDays(browser,url,base) {
   const button=name=>page.getByRole('button',{name,exact:true});
   const calendar=page.getByLabel('Dia das encomendas',{exact:true});
   const calendarButton=page.locator('label').filter({has:calendar});
+  const deadline=(station,date)=>page.locator('[data-order="'+station+'-'+date+'"] .ticket-deadline');
   async function checkDay(station,day){
    await page.locator('[data-order="'+station+'-'+day+'"]').waitFor();
    assert.equal(await page.locator('[data-order]').count(),1);
@@ -68,10 +69,12 @@ module.exports = async function testQueueDays(browser,url,base) {
    await page.getByRole('button',{name:'Hoje',exact:true,pressed:day===today}).waitFor();
    await page.getByRole('button',{name:'Amanhã',exact:true,pressed:day===tomorrow}).waitFor();
    assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'false');
+   assert.match(await deadline(station,day).innerText(),/^12:00\s*Levantamento$/);
   }
   async function checkAllDays(station){
    await page.getByRole('button',{name:'Todos os dias',exact:true,pressed:true}).waitFor();
-   for(const date of [today,tomorrow])await page.locator('[data-order="'+station+'-'+date+'"]').waitFor();
+   assert.match(await deadline(station,today).innerText(),/^Hoje\b.*12:00/s);
+   assert.match(await deadline(station,tomorrow).innerText(),/^Amanhã.*12:00/s);
    assert.equal(await page.locator('[data-order]').count(),2);
    assert.equal(await calendar.inputValue(),'');
    assert.equal(await button('Hoje').getAttribute('aria-pressed'),'false');
@@ -104,6 +107,7 @@ module.exports = async function testQueueDays(browser,url,base) {
   manyBoats=false;
   await button('Prontas').tap();
   assert.deepEqual(await page.locator('[data-order]').evaluateAll(cards=>cards.map(card=>card.dataset.order)),['bancada-'+tomorrow]);
+  assert.match(await deadline('bancada',tomorrow).innerText(),/^Amanhã.*12:00/s);
   await page.locator('[data-station="barcas"]').tap();
   assert.equal(await button('Prontas').getAttribute('aria-pressed'),'true');
   assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'true');
@@ -112,6 +116,7 @@ module.exports = async function testQueueDays(browser,url,base) {
   assert.equal(await button('Prontas').getAttribute('aria-pressed'),'true');
   await button('Por preparar').tap();
   assert.deepEqual(await page.locator('[data-order]').evaluateAll(cards=>cards.map(card=>card.dataset.order)),['bancada-'+today]);
+  assert.match(await deadline('bancada',today).innerText(),/^Hoje\b.*12:00/s);
   await button('Todas').tap();
   await plus.tap();
   assert.equal(await sheetDay.inputValue(),today,'uma folha nova sem filtro de data começa hoje');
@@ -187,6 +192,17 @@ module.exports = async function testQueueDays(browser,url,base) {
   await page.clock.setFixedTime(new Date('2024-04-02T23:01:00Z'));
   today='2024-04-03';tomorrow='2024-04-04';
   await checkDay('barcas',today);
+
+  // The same active orders change labels at Lisbon midnight, even with no new server data.
+  allDates.push(...ordersForDay(today),...ordersForDay(tomorrow),...ordersForDay('2025-04-03'));
+  await button('Todos os dias').tap();
+  assert.match(await deadline('barcas',today).innerText(),/^Hoje\b.*12:00/s);
+  assert.match(await deadline('barcas',tomorrow).innerText(),/^Amanhã.*12:00/s);
+  assert.match(await deadline('barcas','2025-04-03').innerText(),/^03\/04\/2025.*12:00/s);
+  await page.clock.setFixedTime(new Date('2024-04-03T23:01:00Z'));
+  await deadline('barcas',tomorrow).filter({hasText:'Hoje'}).waitFor();
+  assert.match(await deadline('barcas',today).innerText(),/^03\/04(?!\/).*12:00/s);
+  assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'true');
   assert.deepEqual(pageErrors,[]);
  } finally {
   release?.();
