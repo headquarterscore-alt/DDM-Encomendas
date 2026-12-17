@@ -741,7 +741,7 @@ async function mutate(o,action,extra={}){
  finally{busy=false;renderSync();if(!loaded)void sync();}
 }
 function openDialog(mode){dialogMode=mode;dialog.classList.toggle("form-dialog",mode==="order");if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
-const modalHead=(eyebrow,title)=>`<div class="modal-head"><div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
+const modalHead=(eyebrow,title,back="")=>`<div class="modal-head">${back}<div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
 let trashTarget=null;
 function askTrash(id,entry,order){
  if(page==="cliente"||!teamSession||(!entry&&!order))return;
@@ -1156,6 +1156,22 @@ function startQuick(){
  }
  qError="";
  if(!qEntry&&!quick.items.length)qEntry={...qDefault("robalo"),measure:"pieces"};
+ if(dialog.open&&dialogMode==="sheet"){
+  // Keep the original canvases mounted so the strokes can still be undone.
+  const form=panel.querySelector("#counterForm"),heading=panel.querySelector(".modal-head");
+  const catalogView=document.createElement("div"),scroll=dialog.scrollTop;
+  catalogView.id="sheetCatalog";
+  form.hidden=true;
+  heading.replaceWith(catalogView);
+  catalogView.onclick=event=>{
+   if(busy||!event.target.closest(".back-to-sheet"))return;
+   catalogView.replaceWith(heading);
+   form.hidden=false;
+   openDialog("sheet");
+   dialog.scrollTop=scroll;
+   form.querySelector("[data-catalog]").focus({preventScroll:true});
+  };
+ }else panel.replaceChildren();
  openDialog("order");drawQuick();
 }
 function canRepeatItem(order,item){
@@ -1218,7 +1234,10 @@ function drawQuick(){
  if(!quick)return;
  persistQuick();
  const cart=quick.items.map((i,k)=>`<div class="cart-row"><div><strong>${esc(label(i))} ${product(i.product).cat===0&&i.qty>1?"× "+fmtQty(i.qty):""}</strong><small>${esc(lineDescription(i))}</small></div><button type="button" class="textbtn" data-qedit="${k}">Editar</button><button type="button" class="close" data-qremove="${k}" aria-label="Remover ${esc(label(i))}">${icon("trash",16)}</button></div>`).join("");
- panel.innerHTML=modalHead("EQUIPA","Nova encomenda")+`<div class="modal-body"><div class="steps"><span class="${qStep===1?"current":""}">1 &nbsp; Artigos</span><span class="${qStep===2?"current":""}">2 &nbsp; Cliente e horário</span></div>${qError?`<div class="error" role="alert">${esc(qError)}</div>`:""}
+ const catalogView=panel.querySelector("#sheetCatalog");
+ const head=catalogView?modalHead("Nova encomenda","Catálogo",
+  `<button type="button" class="btn back-to-sheet">${icon("right",20)}<span>Voltar ao desenho</span></button>`):modalHead("EQUIPA","Nova encomenda");
+ (catalogView||panel).innerHTML=head+`<div class="modal-body"><div class="steps"><span class="${qStep===1?"current":""}">1 &nbsp; Artigos</span><span class="${qStep===2?"current":""}">2 &nbsp; Cliente e horário</span></div>${qError?`<div class="error" role="alert">${esc(qError)}</div>`:""}
  ${qStep===1?`<form id="qItemForm">${qEditor()}</form>${quick.items.length?`<div class="cart-title"><strong>Artigos na encomenda</strong><span class="total">${quick.items.length}</span></div><div class="cart-lines">${cart}</div>`:""}${!qEntry?'<div class="form-foot"><button type="button" data-qact="next" class="btn primary">Continuar</button></div>':""}`:
  `<form id="qOrderForm"><div class="form-grid">${qinput("Nome do cliente ou restaurante","o.name",quick.name,'maxlength="80" required autocomplete="name"')}<label class="field"><span>Cliente</span><select data-qf="o.type">${opts([["particular","Particular"],["restaurante","Restaurante"]],quick.type)}</select></label></div>
  <div class="form-grid">${qinput("Telemóvel (opcional)","o.phone",quick.phone,'type="tel" maxlength="25" autocomplete="off" placeholder="9 dígitos ou +indicativo"')}<label class="field"><span>Modalidade</span><select data-qf="o.delivery">${opts(["Levantamento","Entrega"].map(x=>[x,x]),quick.delivery)}</select></label></div>
@@ -1232,7 +1251,7 @@ async function submitQuick(){
  if(quick.phone.trim()&&!normalizedPhone(quick.phone)){qError="Telemóvel inválido. Use 9 dígitos ou + e o indicativo, ou deixe em branco.";drawQuick();return;}
  if(quick.day<dayNow()||quick.day>shiftDay(dayNow(),365)){qError="Escolha uma data válida para a encomenda.";drawQuick();return;}
  const pending=quick;busy=true;qError="";drawQuick();
- panel.querySelectorAll("input,select,textarea,button").forEach(el=>el.disabled=true);
+ (panel.querySelector("#sheetCatalog")||panel).querySelectorAll("input,select,textarea,button").forEach(el=>el.disabled=true);
  try{
   const result=await deliveryQueue.submit("rpc/create_order",orderPayload(pending));
   if(quick!==pending)return;

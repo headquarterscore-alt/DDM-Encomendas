@@ -138,6 +138,23 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   assert.ok((await namePad.boundingBox()).height >= 56,'Área de escrita do nome no telemóvel');
   await namePad.tap({position:{x:22,y:22}});
   assert.ok(await p.locator('#counterNamePad button').isEnabled());
+  const sheetTime = p.getByLabel('Hora de levantamento');
+  await sheetTime.fill('17:45');
+  await p.locator('#counterOrderPad canvas').tap({position:{x:38,y:35}});
+  const backToDrawing = button('Voltar ao desenho');
+  const switchBackAndResume = async () => {
+   await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+   const backBox = await backToDrawing.boundingBox();
+   assert.ok(backBox.height>=56 && backBox.y>=0 && backBox.y+backBox.height<=p.viewportSize().height);
+   await backToDrawing.tap();
+   assert.equal(await sheetTime.inputValue(),'17:45');
+   for (const id of ['counterNamePad','counterOrderPad']) assert.ok(await p.locator('#'+id+' button').isEnabled());
+   await p.waitForFunction(()=>['counterNamePad','counterOrderPad'].every(id=>{
+    const c=document.querySelector('#'+id+' canvas');
+    return c?.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3 && v>0);
+   }));
+   await button('Usar catálogo').tap();
+  };
   await checkLayout(p,'Folha de balcão');
   await button('Usar catálogo').tap();
   await button('Robalo').tap();
@@ -152,9 +169,15 @@ module.exports = async function testPhone(browser, url, base, fixture) {
    assert.equal(await chip.getAttribute('aria-pressed'),'true');
   }
   await checkLayout(p,'Atalhos de preparação do peixe');
+  await switchBackAndResume();
+  assert.equal(await quantity.inputValue(),'4');
+  for(const label of ['Filetes','Para forno'])assert.equal(await button(label).getAttribute('aria-pressed'),'true');
   await button('Continuar').tap();
   await p.getByLabel('Nome do cliente ou restaurante').fill('Balcão');
   await checkLayout(p,'Catálogo');
+  await switchBackAndResume();
+  assert.equal(await p.getByLabel('Nome do cliente ou restaurante').inputValue(),'Balcão');
+  assert.equal(await dialog.locator('.quick-summary-lines li').count(),1);
   await close();
 
   await nav('Histórico').tap();
@@ -165,6 +188,10 @@ module.exports = async function testPhone(browser, url, base, fixture) {
    assert.ok(history.includes(text),'Histórico em telemóvel sem '+text);
   }
   await checkLayout(p,'Histórico');
+  await button('Nova encomenda').tap();
+  await dialog.locator('#qOrderForm').waitFor();
+  assert.ok(await backToDrawing.isHidden());
+  await close();
   await row.tap();
   await dialog.getByText('Estado da encomenda completa').waitFor();
   await checkLayout(p,'Detalhe da encomenda');

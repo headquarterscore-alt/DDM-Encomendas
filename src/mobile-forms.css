@@ -1,3 +1,22 @@
+#counterForm[hidden] { display: none; }
+#sheetCatalog .modal-head {
+  position: sticky; top: 0; z-index: 1; background: white; align-items: center;
+}
+#dialog:has(#sheetCatalog) { scroll-padding-top: 100px; }
+.back-to-sheet {
+  min-height: 56px; padding: 6px 12px; border-radius: 9px;
+  color: #185661; background: #eef6f5; border-color: #b6cbd0; font-size: 16px;
+}
+.back-to-sheet .ico { transform: rotate(180deg); flex: none; }
+.back-to-sheet + div { flex: 1; }
+@media (max-width: 460px) {
+  #dialog .modal-head:has(.back-to-sheet) { gap: 10px; padding: 10px 12px; }
+  .back-to-sheet { gap: 3px; padding: 4px 8px; }
+  .back-to-sheet span { max-width: 8ch; white-space: normal; text-align: left; font-size: 14px; }
+  .back-to-sheet + div .kicker { display: none; }
+  #dialog .back-to-sheet + div h2 { margin: 0; font-size: 21px; }
+}
+
 .sheet-reader .modal-head { position: sticky; top: 0; z-index: 1; background: white; align-items: center; }
 .sheet-reader .modal-head h2, .sheet-reader .modal-head p { margin: 0; overflow-wrap: anywhere; }
 .sheet-reader .modal-head p { margin-top: 4px; font-variant-numeric: tabular-nums; }

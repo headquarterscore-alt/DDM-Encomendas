@@ -101,6 +101,15 @@ module.exports=async function testLastSheet(browser,url,base){
   await results.locator('[data-contact="'+contacts[0].contact_id+'"]').click();
   await page.getByLabel('Dia de levantamento').fill(tomorrow);
   await page.getByLabel('Hora de levantamento').fill('09:45');
+  // An old drawing arriving late must not replace the open catalogue.
+  delay=true;
+  const copying=page.waitForRequest(requestFor(0));await copy.click();await copying;
+  await button('Usar catálogo').click();
+  const lateCopy=page.waitForResponse(res=>requestFor(0)(res.request()));release();await (await lateCopy).finished();
+  await button('Voltar ao desenho').click();
+  assert.equal((await currentDraft()).drawing,'');
+  assert.equal(await page.getByLabel('Dia de levantamento').inputValue(),tomorrow);
+  assert.ok(await copy.isEnabled());
   delay=true;
   const pending=page.waitForRequest(requestFor(0));await copy.click();await pending;
   await button('Alterar contacto').click();await contact(1).click();
