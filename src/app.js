@@ -1107,11 +1107,12 @@ async function submitOrder(){
  await showReceipt(result,pending);
  }catch(e){if(draft===pending){hadFormError=e.message||"Não foi possível registar o pedido.";busy=false;drawForm();dialog.scrollTop=0;}}finally{busy=false;}
 }
-// Formulário rápido da equipa: um ecrã para os artigos e outro para o cliente e a hora.
+// Catálogo da equipa: identificação, artigos e horário.
 // O posto Barcas e o separador Cliente partilham o questionário, com rascunhos separados.
 let quick=null,qEntry=null,qEdit=-1,qStep=1,qError="";
 function persistQuick(){
  if(!quick||!teamSession)return;
+ if(quick.touched&&quick.sheetKey)counter.keepCatalogLink(quick);
  try{localStorage.setItem(keyFor("Rapida"),JSON.stringify({quick,qEntry,qEdit,qStep}));}catch{}
 }
 const opts=(items,v)=>items.map(([id,t])=>`<option value="${esc(id)}" ${String(v)===String(id)?"selected":""}>${esc(t)}</option>`).join("");
@@ -1151,26 +1152,47 @@ function newQuick(){
  return {requestKey:mkKey(),touched:false,channel:"Equipa",name:"",phone:"",type:"particular",delivery:"Levantamento",address:"",
   day:defaultOrderDay(t),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t),note:"",priority:false,items:[]};
 }
+function clearCustomerDetails(){
+ quick.phone="";quick.address="";
+}
+function setCustomer({name,type,contact,typed}){
+ // Editing the spelling of a typed name keeps the details. Choosing a different
+ // contact, removing the name or changing the customer type starts a new identity.
+ if(quick.type!==type||(quick.contact||null)!==contact||!name.trim())clearCustomerDetails();
+ Object.assign(quick,{name,type,contact,typed});
+}
+function linkSheet(sheet){
+ const linked=quick.sheetKey===sheet.requestKey;
+ const previous=linked?quick.sheetInputs:null;
+ // Compare each field separately. Simply returning to the catalogue must not
+ // overwrite its own edits with unchanged values from the sheet.
+ const nameEdited=previous?previous.nameEdit!==sheet.nameEdit:!quick.nameFromCatalog||sheet.nameEdit;
+ if((linked&&nameEdited)||(!linked&&!quick.name.trim())){
+  if(previous&&previous.contact!==sheet.contact)clearCustomerDetails();
+  setCustomer({name:sheet.name,type:sheet.kind,typed:sheet.typed,contact:sheet.selected?sheet.contact:null});
+  quick.identifying=false;
+ }
+ if(!linked&&sheet.name.trim()&&(quick.name!==sheet.name||quick.type!==sheet.kind))return;
+ if(previous){
+  if(previous.day!==sheet.day)quick.day=sheet.day;
+  if(previous.time!==sheet.time)quick.time=sheet.time;
+ }else if(!quick.touched){
+  if(sheet.time||sheet.day!==dayNow())quick.day=sheet.day;
+  if(sheet.time)quick.time=sheet.time;
+ }
+ quick.sheetKey=sheet.requestKey;
+ quick.sheetInputs={nameEdit:sheet.nameEdit,contact:sheet.contact,day:sheet.day,time:sheet.time};
+}
 function startQuick(){
  if(!teamSession)return;
  restoreQuick();
  const sheet=dialog.open&&dialogMode==="sheet"?counter.current():null;
  if(!quick||(quick.touched===false&&quick.sheetKey&&quick.sheetKey!==sheet?.requestKey)){
   quick=newQuick();qEntry=null;qStep=1;qEdit=-1;
-  if(sheet){
-   if(sheet.time||sheet.day!==dayNow())quick.day=sheet.day;
-   if(sheet.time)quick.time=sheet.time;
-  }
  }
  qError="";
  if(sheet){
-  // A correction saved in the catalogue takes precedence until the user returns to the sheet.
-  if(!quick.name.trim()||(quick.sheetKey===sheet.requestKey&&sheet.name.trim()&&!quick.nameFromCatalog)){
-   quick.name=sheet.name;quick.type=sheet.kind;quick.typed=sheet.typed;
-   quick.identifying=false;
-   quick.contact=sheet.selected?sheet.contact:null;
-  }
-  if(!sheet.name.trim()||quick.name===sheet.name&&quick.type===sheet.kind)quick.sheetKey=sheet.requestKey;
+  linkSheet(sheet);
   // Keep the original canvases mounted so the strokes can still be undone.
   const form=panel.querySelector("#counterForm"),heading=panel.querySelector(".modal-head");
   const catalogView=document.createElement("div"),scroll=dialog.scrollTop;
@@ -1183,7 +1205,7 @@ function startQuick(){
    form.hidden=false;
    openDialog("sheet");
    counter.useCatalogName(quick);
-   quick.nameFromCatalog=false;persistQuick();
+   if(quick.sheetKey===sheet.requestKey){quick.sheetInputs.contact=sheet.contact;persistQuick();}
    dialog.scrollTop=scroll;
    panel.querySelector("[data-catalog]").focus({preventScroll:true});
   };
@@ -1264,11 +1286,12 @@ function drawCatalogName(catalogView){
  const form=$("#qNameForm"),pad=$("#catalogNamePad"),field=$("#catalogName");
  counter.updateRecents();
  function write(name){
-  quick.name=name;quick.contact=null;quick.touched=true;quick.nameFromCatalog=true;
+  setCustomer({name,type:quick.type,contact:null,typed:quick.typed});quick.touched=true;
   form.querySelector("[data-name-error]").textContent="";
   persistQuick();
  }
- if(pad)openPad(pad,decodeNameDrawing(quick.name),png=>write(png?encodeNameDrawing(png):""),{undo:true,minDisplayHeight:105});
+ if(pad)openPad(pad,decodeNameDrawing(quick.name),png=>write(png?encodeNameDrawing(png):""),
+  {undo:true,minDisplayHeight:105,clearName:form.querySelector("[data-clear-name]")});
  if(field)field.oninput=()=>write(field.value);
  function proceed(){
   if(!quick.name.trim()){
@@ -1282,7 +1305,7 @@ function drawCatalogName(catalogView){
   const b=event.target.closest("button");if(!b)return;
   if(b.dataset.contact){
    const c=counter.contact(b.dataset.contact);if(!c)return;
-   Object.assign(quick,{type:c.kind,name:c.name,contact:c.contact_id,typed:!decodeNameDrawing(c.name),nameFromCatalog:true});
+   setCustomer({type:c.kind,name:c.name,contact:c.contact_id,typed:!decodeNameDrawing(c.name)});
    proceed();return;
   }
   if(b.dataset.choice&&b.dataset.choice!==quick.type){
@@ -1331,7 +1354,13 @@ async function submitQuick(){
 }
 document.addEventListener("input",e=>{
  const t=e.target;
- if(quick&&t.dataset.qf&&t.closest("#qItemForm,#qOrderForm")){const [who,k]=t.dataset.qf.split(".");quick.touched=true;(who==="i"?qEntry:quick)[k]=t.type==="checkbox"?t.checked:t.value;persistQuick();return;}
+ if(quick&&t.dataset.qf&&t.closest("#qItemForm,#qOrderForm")){
+  const [who,k]=t.dataset.qf.split(".");
+  quick.touched=true;
+  (who==="i"?qEntry:quick)[k]=t.type==="checkbox"?t.checked:t.value;
+  if(who==="o"&&(k==="day"||k==="time"))counter.updateSchedule(quick,k);
+  persistQuick();return;
+ }
  if(!t.closest("#quizForm")||!draft)return;
  if(t.dataset.field){const k=t.dataset.field.slice(2);draft[k]=t.type==="checkbox"?t.checked:t.value;}
  if(t.dataset.item!==undefined)draft.items[Number(t.dataset.item)][t.dataset.prop]=t.dataset.prop==="qty"?Number(t.value):t.value;
@@ -1488,7 +1517,10 @@ document.addEventListener("click",async e=>{
   if(["robalo","dourada"].includes(qEntry.product))qEntry.measure="pieces";
   drawQuick();dialog.scrollTop=0;return;
  }
- if(quick&&b.dataset.qmeasure){qEntry.measure=b.dataset.qmeasure;qEntry.qty=1;drawQuick();return;}
+ if(quick&&b.dataset.qmeasure){
+  if(qEntry.measure===b.dataset.qmeasure)return;
+  qEntry.measure=b.dataset.qmeasure;qEntry.qty=1;drawQuick();return;
+ }
  if(quick&&b.dataset.qprep==="fillet"){setQuickCut(qEntry.cut==="Em filetes"?cuts[0]:"Em filetes");return;}
  if(quick&&b.dataset.qprep==="oven"){
   qEntry.oven=!qEntry.oven;

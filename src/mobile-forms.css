@@ -10,6 +10,12 @@
 #qNameForm [data-name-error]:empty { display: none; }
 #qNameForm [data-name-error] { color: #983a11; }
 #qNameForm [data-draw-name] { align-self: flex-start; }
+.counter-label [data-clear-name] { color: #a43828; margin-left: auto; }
+.counter-label [data-clear-name]:disabled { visibility: hidden; }
+@media (max-width: 430px) {
+  .counter-label .name-suffix { display: none; }
+  .counter-label .text-action { font-size: 14px; padding-inline: 3px; }
+}
 .modal-head:has(.catalog-customer) > div { min-width: 0; }
 .catalog-customer, .catalog-parent {
   display: flex; align-items: center; gap: 12px; min-height: 56px;

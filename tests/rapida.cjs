@@ -80,6 +80,8 @@ module.exports=async function testQuick(browser,url,base){
   await click('Robalo');
   assert.equal(await button('À peça').getAttribute('aria-pressed'),'true');
   await p.getByLabel('Número de peixes').fill('4');
+  await click('À peça');
+  assert.equal(await p.getByLabel('Número de peixes').inputValue(),'4','tocar na unidade ativa mantém os quatro robalos');
   await p.getByLabel('Peso aproximado por peixe (kg)').fill('1');
   const fillets=button('Filetes'),oven=button('Para forno');
   const cut=p.locator('[data-qf="i.cut"]'),note=p.locator('[data-qf="i.note"]');
@@ -319,6 +321,7 @@ module.exports=async function testQuick(browser,url,base){
 
   await testRepeat(p,url,rows,submitted,firstSheet.id);
   await testRepeatOrder(p,url,rows,submitted);
+  await testDraftCorrections(p,url,today,submitted);
 
   // O separador Cliente continua a abrir o questionário de 6 passos.
   await p.goto(url+'/#cliente');
@@ -327,6 +330,88 @@ module.exports=async function testQuick(browser,url,base){
   console.log('PASS: catálogo com nome primeiro, famílias sem seleção automática, rascunho, entrega e telemóvel estrangeiro');
  }finally{await context.close();}
 };
+
+async function testDraftCorrections(page,url,today,submitted){
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const click=name=>button(name).click();
+ const catalog=()=>click('Usar catálogo'),back=()=>click('Voltar aos Post its');
+ const sheetName=page.locator('#counterName'),catalogName=page.locator('#catalogName');
+ const title=page.locator('.catalog-customer');
+ const tomorrow=new Date(today+'T12:00:00Z');
+ tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
+ const nextDay=tomorrow.toISOString().slice(0,10);
+ await page.goto(url+'/#encomendas/bancada');
+ // A ligação também se mantém se a folha ainda estava vazia quando o catálogo abriu.
+ await click('Nova encomenda');await catalog();await click('Usar teclado');
+ await catalogName.fill('Maria');await click('Continuar');await click('Fechar');
+ await page.reload();await click('Nova encomenda');await click('Usar teclado');
+ await sheetName.fill('Ana');
+ await page.getByLabel('Dia de levantamento').fill(today);
+ await page.getByLabel('Hora de levantamento').fill('17:45');
+ await catalog();assert.equal(await title.innerText(),'Ana');await back();
+
+ // Apagar o nome ou mudar de tipo não pode recuperar a identificação anterior.
+ await sheetName.fill('');await catalog();
+ assert.ok(await page.locator('#qNameForm').isVisible(),'sem nome é preciso identificar o cliente');
+ if(await button('Usar teclado').isVisible())await click('Usar teclado');
+ assert.equal(await catalogName.inputValue(),'');
+ await catalogName.fill('Ana');await click('Continuar');await back();
+ await click('Restaurante');await catalog();
+ assert.ok(await page.locator('#qNameForm').isVisible());
+ assert.equal(await button('Restaurante').getAttribute('aria-pressed'),'true');
+ assert.equal(await catalogName.inputValue(),'');
+ await catalogName.fill('Cantinho');await click('Continuar');await back();
+ await page.getByLabel('Dia de levantamento').fill(nextDay);
+ await page.getByLabel('Hora de levantamento').fill('18:30');
+ await catalog();
+ await click('Peixe Fresco');await click('Robalo');await click('Ao quilo');
+ const weight=page.getByLabel('Quantidade (kg)');
+ await weight.fill('3.5');await click('Ao quilo');
+ assert.equal(await weight.inputValue(),'3.5','tocar na unidade ativa mantém o peso');
+ await click('Continuar');
+ assert.equal(await page.getByLabel('Dia',{exact:true}).inputValue(),nextDay);
+ assert.equal(await page.getByLabel('Hora pretendida').inputValue(),'18:30');
+ await page.getByLabel('Hora pretendida').fill('19:15');
+ await back();
+ assert.equal(await page.getByLabel('Hora de levantamento').inputValue(),'19:15');
+ await page.getByLabel('Hora de levantamento').fill('18:30');
+ await catalog();
+ assert.equal(await page.getByLabel('Hora pretendida').inputValue(),'18:30');
+
+ // Depois de fechar pelo X prevalece a última alteração explícita na folha.
+ await click('Alterar nome');await catalogName.fill('Casa do Mar');await click('Continuar');
+ await click('Fechar');await click('Nova encomenda');
+ await sheetName.fill('Casa da Riaa');await catalog();
+ assert.equal(await title.innerText(),'Casa da Riaa');
+ const phone=page.getByLabel('Telemóvel (opcional)'),address=page.getByLabel('Morada de entrega');
+ const mode=page.getByLabel('Modalidade');
+ await mode.selectOption('Entrega');
+ await phone.fill('910000001');await address.fill('Rua da Ria');
+ await click('Alterar nome');await catalogName.fill('Casa da Ria');await click('Continuar');
+ assert.equal(await phone.inputValue(),'910000001','corrigir uma gralha mantém o contacto');
+ assert.equal(await address.inputValue(),'Rua da Ria');
+ await back();await sheetName.fill('');await sheetName.fill('Outro restaurante');await catalog();
+ assert.equal(await phone.inputValue(),'','apagar e escrever outro nome na folha muda a identidade');
+ assert.equal(await address.inputValue(),'');
+ await phone.fill('910000001');await address.fill('Outra rua');
+
+ // A troca entre dois restaurantes deve limpar os dados pessoais do anterior.
+ await click('Alterar nome');
+ await page.locator('#qNameForm [data-contact]').filter({hasText:'Mar Azul'}).click();
+ assert.equal(await title.innerText(),'Mar Azul');
+ assert.equal(await phone.inputValue(),'');
+ await mode.selectOption('Entrega');
+ assert.equal(await address.inputValue(),'');
+ await mode.selectOption('Levantamento');
+ await click('Confirmar encomenda');await page.locator('.order-number').waitFor();
+ const saved=submitted.at(-1);
+ assert.equal(saved.customer_name,'Mar Azul');
+ assert.ok(!saved.customer_phone&&!saved.address);
+ assert.equal(saved.business_date,nextDay);assert.equal(saved.scheduled_time,'18:30');
+ assert.equal(saved.items[0].quantity,3.5);assert.equal(saved.items[0].unit,'kg');
+ await click('Concluir');
+ console.log('PASS: identificação, horário, contactos e quantidades ao corrigir o catálogo e os Post its');
+}
 
 async function testRepeat(p,url,rows,submitted,sheetId){
  const button=name=>p.getByRole('button',{name,exact:true});
