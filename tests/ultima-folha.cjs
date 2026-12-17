@@ -106,7 +106,7 @@ module.exports=async function testLastSheet(browser,url,base){
   const copying=page.waitForRequest(requestFor(0));await copy.click();await copying;
   await button('Usar catálogo').click();
   const lateCopy=page.waitForResponse(res=>requestFor(0)(res.request()));release();await (await lateCopy).finished();
-  await button('Voltar ao desenho').click();
+  await button('Voltar aos Post its').click();
   assert.equal((await currentDraft()).drawing,'');
   assert.equal(await page.getByLabel('Dia de levantamento').inputValue(),tomorrow);
   assert.ok(await copy.isEnabled());

@@ -141,11 +141,22 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   const sheetTime = p.getByLabel('Hora de levantamento');
   await sheetTime.fill('17:45');
   await p.locator('#counterOrderPad canvas').tap({position:{x:38,y:35}});
-  const backToDrawing = button('Voltar ao desenho');
+  const backToDrawing = button('Voltar aos Post its');
+  const catalog = button('Usar catálogo');
+  const actionStyle = action => action.evaluate(el=>{
+   const style = getComputedStyle(el);
+   return [style.color,style.textDecorationLine,style.backgroundColor];
+  });
+  const catalogStyle = await actionStyle(catalog);
+  const catalogLeft = (await catalog.boundingBox()).x;
   const switchBackAndResume = async () => {
    await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+   assert.equal(await dialog.locator('.modal-head').getByText('Voltar aos Post its',{exact:true}).count(),0);
+   assert.deepEqual(await actionStyle(backToDrawing),catalogStyle);
    const backBox = await backToDrawing.boundingBox();
-   assert.ok(backBox.height>=56 && backBox.y>=0 && backBox.y+backBox.height<=p.viewportSize().height);
+   const bottomGap = p.viewportSize().height-backBox.y-backBox.height;
+   assert.ok(Math.abs(backBox.x-catalogLeft)<=4,'O regresso deve alinhar à esquerda com Usar catálogo');
+   assert.ok(backBox.height>=56 && bottomGap>=-1 && bottomGap<=48,'O regresso deve ficar no fundo do ecrã');
    await backToDrawing.tap();
    assert.equal(await sheetTime.inputValue(),'17:45');
    for (const id of ['counterNamePad','counterOrderPad']) assert.ok(await p.locator('#'+id+' button').isEnabled());
@@ -153,10 +164,10 @@ module.exports = async function testPhone(browser, url, base, fixture) {
     const c=document.querySelector('#'+id+' canvas');
     return c?.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3 && v>0);
    }));
-   await button('Usar catálogo').tap();
+   await catalog.tap();
   };
   await checkLayout(p,'Folha de balcão');
-  await button('Usar catálogo').tap();
+  await catalog.tap();
   await button('Robalo').tap();
   const quantity = p.getByLabel('Número de peixes');
   await quantity.fill('4');

@@ -741,7 +741,7 @@ async function mutate(o,action,extra={}){
  finally{busy=false;renderSync();if(!loaded)void sync();}
 }
 function openDialog(mode){dialogMode=mode;dialog.classList.toggle("form-dialog",mode==="order");if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
-const modalHead=(eyebrow,title,back="")=>`<div class="modal-head">${back}<div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
+const modalHead=(eyebrow,title)=>`<div class="modal-head"><div><div class="kicker">${eyebrow}</div><h2 id="dialog-title">${title}</h2></div><button class="close" type="button" data-act="close" aria-label="Fechar">${icon("close",20)}</button></div>`;
 let trashTarget=null;
 function askTrash(id,entry,order){
  if(page==="cliente"||!teamSession||(!entry&&!order))return;
@@ -1205,7 +1205,7 @@ function startRepeat(order,item){
  panel.querySelector("[data-resume-quick]").onclick=startQuick;
  panel.querySelector("[data-replace-quick]").onclick=prepare;
 }
-function qEditor(){
+function qEditor(continueButton){
  const p=product(qEntry?.product);
  const openCatalog=panel.querySelector("#qItemForm .quick-catalog")?.open;
  const shortcuts=["robalo","dourada","gamba"];
@@ -1228,23 +1228,29 @@ function qEditor(){
  <button type="button" data-qprep="oven" aria-pressed="${qEntry.oven===true}">${icon("oven",21)} Para forno</button></div>`:""}
  <details class="quiz-section"><summary>${p.cat===1?esc(qEntry.cut||"Corte por indicar")+" · Alterar corte ou notas":"Notas do artigo"}</summary>${cut}${instructions}</details>
  <div class="item-actions"><button type="submit" class="btn outline">${qEdit<0?"Adicionar à encomenda":"Guardar artigo"}</button>
- <button type="submit" class="btn primary" data-qfinish>Continuar</button>${qEdit>=0?'<button type="button" class="btn minor" data-qact="canceledit">Cancelar edição</button>':""}</div></div>`;
+ ${continueButton}${qEdit>=0?'<button type="button" class="btn minor" data-qact="canceledit">Cancelar edição</button>':""}</div></div>`;
+}
+function catalogFooter(action){
+ return `<div class="counter-footer"><div class="counter-bottom"><button type="button" class="text-action back-to-sheet">Voltar aos Post its</button>${action}</div></div>`;
 }
 function drawQuick(){
  if(!quick)return;
  persistQuick();
  const cart=quick.items.map((i,k)=>`<div class="cart-row"><div><strong>${esc(label(i))} ${product(i.product).cat===0&&i.qty>1?"× "+fmtQty(i.qty):""}</strong><small>${esc(lineDescription(i))}</small></div><button type="button" class="textbtn" data-qedit="${k}">Editar</button><button type="button" class="close" data-qremove="${k}" aria-label="Remover ${esc(label(i))}">${icon("trash",16)}</button></div>`).join("");
  const catalogView=panel.querySelector("#sheetCatalog");
- const head=catalogView?modalHead("Nova encomenda","Catálogo",
-  `<button type="button" class="btn back-to-sheet">${icon("right",20)}<span>Voltar ao desenho</span></button>`):modalHead("EQUIPA","Nova encomenda");
+ const head=catalogView?modalHead("Nova encomenda","Catálogo"):modalHead("EQUIPA","Nova encomenda");
+ const next=qEntry?'<button type="submit" form="qItemForm" class="btn primary" data-qfinish>Continuar</button>':'<button type="button" data-qact="next" class="btn primary">Continuar</button>';
+ const edit='<button type="button" class="btn minor" data-qact="prev">Editar artigos</button>';
+ const confirm=`<button type="submit" class="btn primary" ${busy?"disabled":""}>${icon("check",16)}${busy?"A registar…":"Confirmar encomenda"}</button>`;
  (catalogView||panel).innerHTML=head+`<div class="modal-body"><div class="steps"><span class="${qStep===1?"current":""}">1 &nbsp; Artigos</span><span class="${qStep===2?"current":""}">2 &nbsp; Cliente e horário</span></div>${qError?`<div class="error" role="alert">${esc(qError)}</div>`:""}
- ${qStep===1?`<form id="qItemForm">${qEditor()}</form>${quick.items.length?`<div class="cart-title"><strong>Artigos na encomenda</strong><span class="total">${quick.items.length}</span></div><div class="cart-lines">${cart}</div>`:""}${!qEntry?'<div class="form-foot"><button type="button" data-qact="next" class="btn primary">Continuar</button></div>':""}`:
+ ${qStep===1?`<form id="qItemForm">${qEditor(catalogView?"":next)}</form>${quick.items.length?`<div class="cart-title"><strong>Artigos na encomenda</strong><span class="total">${quick.items.length}</span></div><div class="cart-lines">${cart}</div>`:""}
+ ${catalogView?catalogFooter(next):!qEntry?`<div class="form-foot">${next}</div>`:""}`:
  `<form id="qOrderForm"><div class="form-grid">${qinput("Nome do cliente ou restaurante","o.name",quick.name,'maxlength="80" required autocomplete="name"')}<label class="field"><span>Cliente</span><select data-qf="o.type">${opts([["particular","Particular"],["restaurante","Restaurante"]],quick.type)}</select></label></div>
  <div class="form-grid">${qinput("Telemóvel (opcional)","o.phone",quick.phone,'type="tel" maxlength="25" autocomplete="off" placeholder="9 dígitos ou +indicativo"')}<label class="field"><span>Modalidade</span><select data-qf="o.delivery">${opts(["Levantamento","Entrega"].map(x=>[x,x]),quick.delivery)}</select></label></div>
  ${quick.delivery==="Entrega"?qinput("Morada de entrega","o.address",quick.address,'maxlength="200" autocomplete="street-address" required'):""}
  <div class="form-grid">${qinput("Dia","o.day",quick.day,`type="date" min="${dayNow()}" max="${shiftDay(dayNow(),365)}" required`)}${qinput("Hora pretendida","o.time",quick.time,'type="time" required')}</div><label class="field"><span>Notas de preparação (opcional)</span><textarea data-qf="o.note" maxlength="600" rows="2">${esc(quick.note)}</textarea></label><label class="checkfield"><input type="checkbox" data-qf="o.priority" ${quick.priority?"checked":""}> Encomenda prioritária</label>
  <div class="summary"><strong>${quick.items.length===1?"1 artigo":quick.items.length+" artigos"}</strong><ul class="quick-summary-lines">${quick.items.map(i=>`<li><b>${esc(label(i))}${product(i.product).cat===0&&i.qty>1?" × "+fmtQty(i.qty):""}</b><span>${esc(lineDescription(i))}</span></li>`).join("")}</ul></div>
- <div class="form-foot"><button type="button" class="btn minor" data-qact="prev">Editar artigos</button><button type="submit" class="btn primary" ${busy?"disabled":""}>${icon("check",16)}${busy?"A registar…":"Confirmar encomenda"}</button></div></form>`}</div>`;
+ ${catalogView?edit+catalogFooter(confirm):`<div class="form-foot">${edit}${confirm}</div>`}</form>`}</div>`;
 }
 async function submitQuick(){
  if(busy||!quick)return;
