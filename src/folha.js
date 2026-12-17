@@ -1,7 +1,7 @@
 import {openPad,encodeNameDrawing,decodeNameDrawing} from './handwriting.js';
 import {shiftDay} from './datas.js';
 
-export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
+export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displayName,trashButton,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
  let sheet, contacts=[], revision=0, saving=false, untouched=false;
  const historyOrders=new Map();
  const key=()=>keyFor("Folha");
@@ -10,8 +10,8 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
  const message=text=>{const el=panel.querySelector('[data-sheet-message]');if(el)el.textContent=text;};
  const choice=(value,label,active)=>`<button type="button" class="btn" data-choice="${value}" aria-pressed="${active}">${label}</button>`;
  const pad=(id,label,width,height)=>`<div class="counter-pad" id="${id}"><canvas aria-label="${label}" width="${width}" height="${height}"></canvas><button type="button" class="btn pad-undo" title="Desfazer último traço" aria-label="Desfazer último traço">↶</button></div>`;
- function recentButtons(list,attr){
-  return list.map(c=>`<button type="button" class="btn" ${attr}="${esc(c.contact_id)}">${displayName(c.name)}</button>`).join("");
+ function recentButtons(list,attr,prefix=""){
+  return list.map(c=>`<button type="button" class="btn" ${attr}="${esc(c.contact_id)}">${prefix}${displayName(c.name)}</button>`).join("");
  }
  async function loadContacts(){
   const results=[];
@@ -21,8 +21,18 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    if(page.length<100)return results;
   }
  }
- async function open(selectedDay=today()){
+ async function refreshContacts(){
   const token=++revision;
+  if(!contacts.length){try{contacts=JSON.parse(localStorage.getItem(keyFor("Contactos")))||[];}catch{}}
+  updateRecents();
+  try{
+   const list=await loadContacts();
+   if(token!==revision||!dialog.open||!panel.querySelector("#counterForm,#qNameForm"))return;
+   contacts=list;updateRecents();
+   try{localStorage.setItem(keyFor("Contactos"),JSON.stringify(["restaurante","particular"].flatMap(kind=>list.filter(c=>c.kind===kind).slice(0,5))));}catch{}
+  }catch{if(token===revision&&!contacts.length)message("Pode escrever o nome deste cliente.");}
+ }
+ function open(selectedDay=today()){
   if(!sheet){try{sheet=JSON.parse(localStorage.getItem(key()));}catch{}}
   if(!sheet?.requestKey||untouched){
    const firstDay=today();
@@ -30,21 +40,18 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    sheet={...freshIdentity(),requestKey:mkKey(),kind:"particular",drawing:"",day,time:""};
    untouched=true;
   }
-  if(!contacts.length){try{contacts=JSON.parse(localStorage.getItem(keyFor("Contactos")))||[];}catch{}}
   openDialog("sheet");draw();
-  try{
-   const list=await loadContacts();
-   if(token!==revision||!dialog.open||!panel.querySelector('#counterForm'))return;
-   contacts=list;updateRecents();
-   try{localStorage.setItem(keyFor("Contactos"),JSON.stringify(["restaurante","particular"].flatMap(kind=>list.filter(c=>c.kind===kind).slice(0,5))));}catch{}
-  }catch{if(token===revision&&!contacts.length)message("Pode escrever o nome deste cliente.");}
+  void refreshContacts();
  }
  function updateRecents(){
-  const box=panel.querySelector('[data-recents]');if(!box)return;
-  const list=contacts.filter(c=>c.kind===sheet.kind);
-  const favourites=sheet.kind==="particular"?contacts.filter(c=>c.kind==="restaurante").slice(0,2):[];
+  panel.querySelectorAll('[data-recents]').forEach(fillRecents);
+ }
+ function fillRecents(box){
+  const kind=box.dataset.recents;
+  const list=contacts.filter(c=>c.kind===kind);
+  const favourites=kind==="particular"?contacts.filter(c=>c.kind==="restaurante").slice(0,2):[];
   const shortcuts=box.querySelector('[data-contact-shortcuts]'),picker=box.querySelector('details');
-  shortcuts.innerHTML=recentButtons([...favourites,...list.slice(0,3)],"data-contact");
+  shortcuts.innerHTML=recentButtons(favourites,"data-contact",icon("fork"))+recentButtons(list.slice(0,3),"data-contact");
   box.hidden=!shortcuts.childElementCount;
   picker.hidden=list.length<=3;
   if(picker.hidden)picker.open=false;
@@ -81,19 +88,22 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   await image.decode();
   return png;
  }
- function draw(){
-  const client=sheet.kind==="particular";
-  const named=sheet.selected;
-  panel.innerHTML=modalHead("Peixe-Marisco",named?displayName(sheet.name):"Folha de balcão")+`<form id="counterForm" class="counter-form">
-   ${named?"":`<div class="counter-choices">${choice("particular","Cliente",client)}${choice("restaurante","Restaurante",!client)}</div>`}
-   ${named?"":
-    `<div class="counter-recents" data-recents><div class="counter-shortcuts" data-contact-shortcuts></div>
+ function nameFields({kind,name,typed},prefix){
+  const client=kind==="particular";
+  return `<div class="counter-choices">${choice("particular","Cliente",client)}${choice("restaurante","Restaurante",!client)}</div>
+    <div class="counter-recents" data-recents="${esc(kind)}" hidden><div class="counter-shortcuts" data-contact-shortcuts></div>
      <details class="contact-picker" hidden><summary>Ver todos</summary>
       <label class="field">Pesquisar pelo nome<input type="search" autocomplete="off"></label>
       <div class="contact-results" data-contact-results></div>
      </details></div>
-    ${!client||sheet.typed?`<label class="field">Nome ${client?"do cliente":"do restaurante"}<input id="counterName" maxlength="100" value="${esc(sheet.name)}" required></label>`:
-    `<div class="counter-label">Nome do cliente <button type="button" class="text-action" data-type-name>Usar teclado</button></div>${pad("counterNamePad","Desenhar nome do cliente",700,95)}`}`}
+    ${!client||typed?`<label class="field">Nome ${client?"do cliente":"do restaurante"}<input id="${prefix}Name" maxlength="100" value="${esc(name)}" required></label>
+    ${client?'<button type="button" class="text-action" data-draw-name>Desenhar nome</button>':""}`:
+    `<div class="counter-label">Nome do cliente <button type="button" class="text-action" data-type-name>Usar teclado</button></div>${pad(prefix+"NamePad","Desenhar nome do cliente",700,95)}`}`;
+ }
+ function draw(){
+  const named=sheet.selected;
+  panel.innerHTML=modalHead("Peixe-Marisco",named?displayName(sheet.name):"Folha de balcão")+`<form id="counterForm" class="counter-form">
+   ${named?"":nameFields(sheet,"counter")}
    <div class="counter-schedule"><label class="field"><span id="sheetDayLabel">${dayLabel()}</span><input type="date" aria-label="Dia de levantamento" id="sheetDay" required min="${today()}" max="${lastDay()}" value="${esc(sheet.day)}"></label>
    <label class="field"><span id="sheetTimeLabel">${esc(sheet.time)||"+ Hora"}</span><input type="time" id="sheetTime" aria-label="Hora de levantamento" value="${esc(sheet.time)}"></label>
    ${named?'<button type="button" class="text-action counter-change" data-other>Alterar contacto</button>':""}</div>
@@ -176,7 +186,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    if(b.dataset.choice&&sheet.kind!==b.dataset.choice){sheet.kind=b.dataset.choice;Object.assign(sheet,freshIdentity(),{selected:false});}
    else if(b.dataset.contact){const c=contacts.find(c=>c.contact_id===b.dataset.contact);if(!c)return;Object.assign(sheet,{kind:c.kind,contact:c.contact_id,name:c.name,selected:true});}
    else if(b.hasAttribute('data-other'))Object.assign(sheet,freshIdentity(),{selected:false});
-   else if(b.hasAttribute('data-type-name'))Object.assign(sheet,{typed:true,name:""});
+   else if(b.hasAttribute('data-type-name')||b.hasAttribute('data-draw-name'))Object.assign(sheet,{typed:b.hasAttribute('data-type-name'),name:""});
    else return;
    persist();draw();
   };
@@ -225,7 +235,22 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
    };
   }catch{box.textContent="Não foi possível carregar os contactos.";}
  }
- return {open,directory,historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;untouched=false;historyOrders.clear();}};
+ function useCatalogName(order){
+  if(!order.name.trim()||sheet.requestKey!==order.sheetKey||
+     (sheet.name===order.name&&sheet.kind===order.type&&(!order.contact||order.contact===sheet.contact)))return;
+  Object.assign(sheet,{kind:order.type,name:order.name,typed:!decodeNameDrawing(order.name),
+   selected:!!order.contact,contact:order.contact||mkKey()});
+  persist();draw();
+ }
+ function finishCatalog(order){
+  // Keep a separate handwritten order. A name alone belongs to the completed order.
+  if(!sheet||sheet.requestKey!==order.sheetKey||sheet.drawing)return;
+  try{localStorage.removeItem(key());}catch{}
+  sheet=null;
+ }
+ return {open,directory,nameFields,updateRecents,refreshContacts,contact:id=>contacts.find(c=>c.contact_id===id),
+  current:()=>sheet,useCatalogName,finishCatalog,
+  historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;untouched=false;historyOrders.clear();}};
 }
 
 function isSheetDrawing(src){

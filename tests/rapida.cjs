@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 
-// Entrada direta para os artigos no posto Peixe-Marisco.
+// Encomenda por catálogo no posto Peixe-Marisco.
 module.exports=async function testQuick(browser,url,base){
  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1024,height:900}});
  await require('./auth.cjs').prepareSession(context);
@@ -45,11 +45,38 @@ module.exports=async function testQuick(browser,url,base){
   const box=await plus.boundingBox();
   assert.ok(box.width>=64&&box.height>=64,'o botão tem de ser grande');
 
-  // Formulário rápido: dois ecrãs, sem o questionário.
+  // Sem identificação na folha, o catálogo começa pelo nome.
+  const dialog=p.locator('#dialog[open]');
+  const families=dialog.getByRole('group',{name:'Famílias',exact:true});
+  const family=name=>families.getByRole('button',{name,exact:true});
+  const noProduct=async()=>{
+   assert.equal(await dialog.locator('[data-qproduct][aria-pressed="true"]').count(),0);
+   assert.ok(await dialog.locator('[data-qf="i.qty"]').isHidden());
+  };
   await plus.click();await click('Usar catálogo');
   assert.equal(await p.locator('#quizForm').count(),0);
-  await p.getByText('1 Artigos').waitFor();
+  assert.ok(await families.isHidden());
+  assert.ok(await dialog.locator('#sheetCatalog canvas').isVisible());
+  assert.ok(await p.locator('#counterOrderPad canvas').isHidden());
+  assert.ok(await p.getByLabel('Hora pretendida').isHidden());
+  await click('Continuar');
+  assert.ok(await dialog.getByText('Indique o nome para continuar.').isVisible());
+  await click('Usar teclado');await click('Desenhar nome');
+  assert.ok(await p.locator('#catalogNamePad canvas').isVisible());
+  await click('Restaurante');
+  await p.locator('#catalogName').fill('TESTE RAPIDA');
+  await click('Continuar');
+  await families.waitFor();
+  assert.deepEqual(await families.locator('[data-qcategory]').evaluateAll(buttons=>buttons.map(b=>b.dataset.qcategory)),['1','2','3','0','4']);
+  for(const name of ['Peixe Fresco','Marisco Fresco','Marisco Cozido','Barcas','Congelados']){
+   assert.ok(await family(name).isVisible(),name);
+  }
+  assert.ok(await button('Robalo').isHidden());
+  await noProduct();
   if(process.argv.includes('--update-images'))await p.locator('#dialog').screenshot({path:require('node:path').resolve(__dirname,'../docs/postos/artigos.png')});
+  await family('Peixe Fresco').click();
+  await noProduct();
+  assert.ok(await button('Gamba da costa').isHidden());
   await click('Robalo');
   assert.equal(await button('À peça').getAttribute('aria-pressed'),'true');
   await p.getByLabel('Número de peixes').fill('4');
@@ -71,24 +98,38 @@ module.exports=async function testQuick(browser,url,base){
   assert.equal(await oven.getAttribute('aria-pressed'),'true');
   assert.equal(await note.inputValue(),'Embalar em separado');
   await click('Adicionar à encomenda');
+  await families.waitFor();
+  await noProduct();
   await click('Editar');
   await fillets.click();
   await oven.click();
   assert.equal(await oven.getAttribute('aria-pressed'),'false');
   assert.equal(await fillets.getAttribute('aria-pressed'),'true');
   await oven.click();await click('Guardar artigo');
+  await family('Marisco Fresco').click();
+  await noProduct();
   await click('Gamba da costa');
   assert.equal(await fillets.count(),0);assert.equal(await oven.count(),0);
   await p.getByLabel('Quantidade (kg)').fill('2');
   await click('Continuar');
-  await p.getByLabel('Nome do cliente ou restaurante').fill('TESTE RAPIDA');
-  await p.locator('[data-qf="o.type"]').selectOption('restaurante');
+  assert.match(await dialog.locator('#sheetCatalog').innerText(),/TESTE RAPIDA/);
+  assert.equal(await dialog.locator('#qOrderForm [data-qf="o.name"],#qOrderForm [data-qf="o.type"]').count(),0);
+  assert.ok(await button('Alterar nome').isVisible());
+  await click('Alterar nome');
+  await p.locator('#catalogName').fill('TESTE RAPIDA corrigido');
+  await click('Continuar');
+  assert.equal(await dialog.locator('.catalog-customer').innerText(),'TESTE RAPIDA corrigido');
+  assert.equal(await dialog.locator('.quick-summary-lines li').count(),2);
+  await click('Voltar aos Post its');
+  assert.equal(await p.locator('#counterName').inputValue(),'TESTE RAPIDA corrigido');
+  await p.locator('#counterName').fill('TESTE RAPIDA');
+  await click('Usar catálogo');
   await p.getByLabel('Dia',{exact:true}).fill(today);
   await p.getByLabel('Hora pretendida').fill('23:59');
   await p.getByLabel('Encomenda prioritária').check();
   const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith('-Rapida')))));
   await p.reload();await plus.click();await click('Usar catálogo');
-  assert.equal(await p.getByLabel('Nome do cliente ou restaurante').inputValue(),'TESTE RAPIDA');
+  assert.match(await dialog.locator('#sheetCatalog').innerText(),/TESTE RAPIDA/);
   assert.equal(await p.getByLabel('Encomenda prioritária').isChecked(),true);
   assert.equal(saved.quick.items.length,2);
   // O clique na etiqueta do retângulo invoca o seletor, mesmo fora do ícone.
@@ -105,6 +146,7 @@ module.exports=async function testQuick(browser,url,base){
   await p.locator('.order-number').waitFor();
   assert.equal(submitted.length,1);
   const first=submitted[0];
+  assert.equal(first.customer_name,'TESTE RAPIDA');assert.equal(first.customer_type,'restaurante');
   assert.equal(first.source,'equipa');assert.equal(first.priority,'alta');
   assert.equal(first.items.length,2);
   assert.equal(first.items[0].product,'Robalo');assert.equal(first.items[0].quantity,4);
@@ -134,10 +176,13 @@ module.exports=async function testQuick(browser,url,base){
 
   // Segunda encomenda, de entrega, com telemóvel estrangeiro e uma barca.
   await plus.click();await click('Usar catálogo');
-  await p.getByText('Todos os artigos',{exact:true}).click();
-  await click('Barcas');
+  await click('Usar teclado');
+  await p.locator('#catalogName').fill('TESTE ENTREGA');
   await click('Continuar');
-  await p.getByLabel('Nome do cliente ou restaurante').fill('TESTE ENTREGA');
+  await family('Barcas').click();
+  await noProduct();
+  await click('Barca pequena');
+  await click('Continuar');
   await p.getByLabel('Modalidade').selectOption('Entrega');
   await p.getByLabel('Morada de entrega').fill('Morada de teste');
   await p.getByLabel('Dia',{exact:true}).fill(today);
@@ -146,6 +191,7 @@ module.exports=async function testQuick(browser,url,base){
   await click('Confirmar encomenda');
   await p.locator('.order-number').waitFor();
   const second=submitted[1];
+  assert.equal(second.customer_name,'TESTE ENTREGA');assert.equal(second.customer_type,'particular');
   assert.equal(second.fulfilment,'entrega');assert.equal(second.address,'Morada de teste');
   assert.equal(second.customer_phone,'+447700900123');assert.equal(second.priority,'normal');
   assert.equal(second.items[0].category,'barcas');
@@ -157,6 +203,26 @@ module.exports=async function testQuick(browser,url,base){
    await p.mouse.move(rect.x+20,rect.y+20);await p.mouse.down();
    await p.mouse.move(rect.x+95,rect.y+38,{steps:8});await p.mouse.up();
   }
+  // Um nome desenhado no próprio catálogo chega à encomenda sem transcrição.
+  await plus.click();await click('Usar catálogo');
+  await writeOn('#sheetCatalog canvas');
+  const drawing=await dialog.locator('#sheetCatalog canvas').evaluate(canvas=>canvas.toDataURL());
+  await click('Continuar');
+  await family('Marisco Cozido').click();await click('Sapateira cozida');
+  await click('Adicionar à encomenda');
+  await family('Congelados').click();await click('Polvo congelado');
+  await click('Continuar');
+  await p.getByLabel('Dia',{exact:true}).fill(today);
+  await p.getByLabel('Hora pretendida').fill('23:59');
+  await click('Confirmar encomenda');
+  await p.locator('.order-number').waitFor();
+  const third=submitted[2];
+  assert.equal(third.customer_name,'ddm-ink:'+drawing.split(',')[1]);
+  assert.equal(third.customer_type,'particular');
+  assert.deepEqual(third.items.map(i=>i.category),['marisco_cozido','congelados']);
+  await click('Concluir');
+  assert.equal(await p.locator('[data-order="rapida-3"] img.name-drawing').getAttribute('src'),drawing);
+
   await plus.click();
   await click('Restaurante');
   await p.getByLabel('Nome do restaurante').fill('Mar Azul');
@@ -217,10 +283,17 @@ module.exports=async function testQuick(browser,url,base){
   await card.locator('.ticket-customer').click();
   await p.locator('#dialog .detail-info').waitFor();
   await click('Fechar');
-  await plus.click();await p.locator('[data-contact]').filter({hasText:'Mar Azul'}).click();await writeOn('#counterOrderPad canvas');
+  await plus.click();await click('Usar catálogo');await click('Restaurante');
+  await dialog.locator('#qNameForm [data-contact]').filter({hasText:'Mar Azul'}).click();
+  await families.waitFor();
+  assert.equal(await dialog.locator('.catalog-customer').innerText(),'Mar Azul');
+  await click('Voltar aos Post its');
+  assert.equal(await dialog.locator('#dialog-title').innerText(),'Mar Azul');
+  await writeOn('#counterOrderPad canvas');
   await p.getByLabel('Hora de levantamento').fill('18:00');await click('Guardar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
   assert.equal(rows.filter(o=>o.counter_contact_id===firstSheet.counter_contact_id).length,2);
+  assert.equal(await p.evaluate(()=>Object.keys(localStorage).some(k=>k.endsWith('-Rapida'))),false,'a folha guardada consumiu o nome escolhido no catálogo');
   const timed=p.locator('[data-order="'+rows.at(-1).id+'"]');
   const name=timed.locator('.ticket-customer'),subtitle=timed.locator('.ticket-deadline');
   assert.equal(await subtitle.locator('strong').innerText(),'18:00');
@@ -251,7 +324,7 @@ module.exports=async function testQuick(browser,url,base){
   await p.goto(url+'/#cliente');
   await p.getByRole('slider').waitFor();
   assert.equal(await p.locator('#quizForm').count(),1);
-  console.log('PASS: Nova encomenda em Peixe-Marisco, artigos habituais, catálogo, rascunho, entrega e telemóvel estrangeiro');
+  console.log('PASS: catálogo com nome primeiro, famílias sem seleção automática, rascunho, entrega e telemóvel estrangeiro');
  }finally{await context.close();}
 };
 
