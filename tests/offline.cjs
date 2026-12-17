@@ -83,12 +83,16 @@ module.exports = async function testOffline(browser,url,base) {
   await page.locator('#counterForm').waitFor({state:'hidden'});
   await count(1);
 
-  await click('Nova encomenda');await click('Usar catálogo');await click('Robalo');
+  await click('Nova encomenda');await click('Usar catálogo');
+  await click('Usar teclado');
+  await page.locator('#catalogName').fill('Robalos do balcão');
+  await click('Continuar');
+  await click('Peixe Fresco');await click('Robalo');
   await page.getByLabel('Número de peixes').fill('4');
   await page.getByLabel('Peso aproximado por peixe (kg)').fill('1');
   await click('Para forno');
   await click('Continuar');
-  await page.getByLabel('Nome do cliente ou restaurante').fill('Robalos do balcão');
+  await page.locator('#dialog').getByText('Robalos do balcão',{exact:true}).waitFor();
   await page.getByLabel('Hora pretendida').fill('18:00');
   await confirmForm('#qOrderForm');
   await count(2);
@@ -115,6 +119,7 @@ module.exports = async function testOffline(browser,url,base) {
   if(!await page.locator('#pendingOrders').evaluate(box=>box.open))await page.locator('#pendingOrders summary').click();
   assert.equal(await page.locator('#pendingOrders article').count(),3);
   assert.ok(await page.locator('#pendingOrders').getByText('Mar Azul',{exact:true}).isVisible());
+  assert.ok(await page.locator('#pendingOrders').getByText('Robalos do balcão',{exact:true}).isVisible());
 
   // A different cached team session on this device must not reveal or transmit the first user's orders.
   const otherUser={...owner.user,id:'a0000000-0000-4000-a000-000000000002',email:'segundo@example.invalid'};
@@ -144,6 +149,7 @@ module.exports = async function testOffline(browser,url,base) {
   const fish=page.locator('.bancada-ticket').filter({hasText:'Robalos do balcão'});
   assert.match(await fish.locator('.ticket-products').innerText(),/Robalo[\s\S]*4 peças[\s\S]*1 kg por peça/);
   assert.ok(await fish.getByText('Para forno',{exact:true}).isVisible());
+  assert.equal([...saved.values()].find(row=>row.customer_name==='Robalos do balcão').customer_type,'particular');
   await page.locator('#pendingOrders').waitFor({state:'hidden',timeout:30000});
   assert.equal(saved.size,3);
   assert.equal(new Set(attempts).size,3);

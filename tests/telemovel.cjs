@@ -138,6 +138,7 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   assert.ok((await namePad.boundingBox()).height >= 56,'Área de escrita do nome no telemóvel');
   await namePad.tap({position:{x:22,y:22}});
   assert.ok(await p.locator('#counterNamePad button').isEnabled());
+  const writtenName = await namePad.evaluate(canvas=>canvas.toDataURL());
   const sheetTime = p.getByLabel('Hora de levantamento');
   await sheetTime.fill('17:45');
   await p.locator('#counterOrderPad canvas').tap({position:{x:38,y:35}});
@@ -168,6 +169,16 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   };
   await checkLayout(p,'Folha de balcão');
   await catalog.tap();
+  // Com o nome já escrito nos Post its não deve ser necessário introduzi-lo outra vez.
+  const families = dialog.getByRole('group',{name:'Famílias',exact:true});
+  await families.waitFor();
+  for (const name of ['Peixe Fresco','Marisco Fresco','Marisco Cozido','Barcas','Congelados']) {
+   const family = families.getByRole('button',{name,exact:true});
+   assert.ok((await family.boundingBox()).height>=56,name);
+  }
+  await checkLayout(p,'Famílias no catálogo');
+  await families.getByRole('button',{name:'Peixe Fresco',exact:true}).tap();
+  await checkLayout(p,'Peixe Fresco no catálogo');
   await button('Robalo').tap();
   const quantity = p.getByLabel('Número de peixes');
   await quantity.fill('4');
@@ -184,10 +195,11 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   assert.equal(await quantity.inputValue(),'4');
   for(const label of ['Filetes','Para forno'])assert.equal(await button(label).getAttribute('aria-pressed'),'true');
   await button('Continuar').tap();
-  await p.getByLabel('Nome do cliente ou restaurante').fill('Balcão');
+  const namePreview = dialog.locator('#sheetCatalog img.name-drawing:visible').first();
+  assert.equal(await namePreview.getAttribute('src'),writtenName);
   await checkLayout(p,'Catálogo');
   await switchBackAndResume();
-  assert.equal(await p.getByLabel('Nome do cliente ou restaurante').inputValue(),'Balcão');
+  assert.equal(await namePreview.getAttribute('src'),writtenName);
   assert.equal(await dialog.locator('.quick-summary-lines li').count(),1);
   await close();
 

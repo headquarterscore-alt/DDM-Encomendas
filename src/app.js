@@ -63,6 +63,7 @@ const paths={
  search:'<circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4 4"/>', filter:'<path d="M3 6h18M6 12h12m-8 6h4"/>', close:'<path d="m6 6 12 12M6 18 18 6"/>',chev:'<path d="m7 10 5 5 5-5"/>',right:'<path d="m9 6 6 6-6 6"/>', flag:'<path d="M5 21V4m0 1c5-4 9 4 14 0v9c-5 4-9-4-14 0"/>',play:'<path d="m8 5 10 7-10 7Z"/>',
  note:'<path d="M5 3h14v13l-5 5H5Zm9 18v-5h5M8 8h8m-8 4h6"/>', detail:'<path d="M4 12s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6Z"/><circle cx="12" cy="12" r="2"/>', bando:'<path d="m3 7 9-4 9 4-9 4Zm1 4v6l8 4 8-4v-6m-8 0v10"/>',
  fork:'<path d="M5 3v6m3-6v6m3-6v6c0 3-6 3-6 0m3 3v9m10 0V3c-4 2-4 7-4 10h4"/>',users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m0-16a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 5v2"/>',
+ pencil:'<path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15z"/>',
  snow:'<path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3m-6 16 3-3 3 3"/>',
  waves:'<path d="M2 7q3 3 6 0 3 3 6 0 3 3 8 0M2 12q3 3 6 0 3 3 6 0 3 3 8 0M2 17q3 3 6 0 3 3 6 0 3 3 8 0"/>',
  bag:'<rect x="4" y="7" width="16" height="14" rx="2"/><path d="M8 8V6a4 4 0 0 1 8 0v2"/>',minus:'<path d="M5 12h14"/>',trash:'<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/>',pin:'<path d="M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 0 1 14 0Z"/><circle cx="12" cy="9" r="2"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/>',refresh:'<path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>',pot:'<path d="M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Zm-2 2h2m16 0h2M5 8h14m-9-3h4"/>'
@@ -1134,6 +1135,8 @@ function restoreQuick(){
   const saved=JSON.parse(localStorage.getItem(keyFor("Rapida")));
   if(!saved?.quick?.requestKey||!Array.isArray(saved.quick.items))return;
   quick=saved.quick;qEntry=saved.qEntry;qEdit=saved.qEdit??-1;qStep=saved.qStep===2?2:1;
+  // Earlier versions opened an untouched draft with a preselected sea bass.
+  if(quick.touched===false&&!quick.items.length)qEntry=null;
   for(const item of [...quick.items,qEntry]){
    if(item?.catalogEntry&&!product(item.product))catalog.push(item.catalogEntry);
   }
@@ -1151,12 +1154,23 @@ function newQuick(){
 function startQuick(){
  if(!teamSession)return;
  restoreQuick();
- if(!quick){
-  quick=newQuick();qStep=1;qEdit=-1;
+ const sheet=dialog.open&&dialogMode==="sheet"?counter.current():null;
+ if(!quick||(quick.touched===false&&quick.sheetKey&&quick.sheetKey!==sheet?.requestKey)){
+  quick=newQuick();qEntry=null;qStep=1;qEdit=-1;
+  if(sheet){
+   if(sheet.time||sheet.day!==dayNow())quick.day=sheet.day;
+   if(sheet.time)quick.time=sheet.time;
+  }
  }
  qError="";
- if(!qEntry&&!quick.items.length)qEntry={...qDefault("robalo"),measure:"pieces"};
- if(dialog.open&&dialogMode==="sheet"){
+ if(sheet){
+  // A correction saved in the catalogue takes precedence until the user returns to the sheet.
+  if(!quick.name.trim()||(quick.sheetKey===sheet.requestKey&&sheet.name.trim()&&!quick.nameFromCatalog)){
+   quick.name=sheet.name;quick.type=sheet.kind;quick.typed=sheet.typed;
+   quick.identifying=false;
+   quick.contact=sheet.selected?sheet.contact:null;
+  }
+  if(!sheet.name.trim()||quick.name===sheet.name&&quick.type===sheet.kind)quick.sheetKey=sheet.requestKey;
   // Keep the original canvases mounted so the strokes can still be undone.
   const form=panel.querySelector("#counterForm"),heading=panel.querySelector(".modal-head");
   const catalogView=document.createElement("div"),scroll=dialog.scrollTop;
@@ -1168,11 +1182,14 @@ function startQuick(){
    catalogView.replaceWith(heading);
    form.hidden=false;
    openDialog("sheet");
+   counter.useCatalogName(quick);
+   quick.nameFromCatalog=false;persistQuick();
    dialog.scrollTop=scroll;
-   form.querySelector("[data-catalog]").focus({preventScroll:true});
+   panel.querySelector("[data-catalog]").focus({preventScroll:true});
   };
  }else panel.replaceChildren();
  openDialog("order");drawQuick();
+ if(!sheet&&!quick.name.trim())void counter.refreshContacts();
 }
 function canRepeatItem(order,item){
  if(!order?.name||order.sms||order.sheet||decodeNameDrawing(order.name)||!item)return false;
@@ -1192,7 +1209,7 @@ function startRepeat(order,item){
  if(!teamSession||busy||!(item?canRepeatItem(order,item):canRepeatOrder(order)))return;
  restoreQuick();
  function prepare(){
-  quick={...newQuick(),touched:true,name:order.name,type:order.type,phone:order.phone||"",delivery:order.delivery,
+  quick={...newQuick(),repeat:true,touched:true,name:order.name,type:order.type,phone:order.phone||"",delivery:order.delivery,
    address:order.delivery==="Entrega"?order.address||"":"",items:item?[]:order.items.map(repeatedItem),note:item?"":order.note||""};
   qEntry=item?repeatedItem(item):null;
   qStep=item?1:2;qEdit=-1;
@@ -1205,22 +1222,26 @@ function startRepeat(order,item){
  panel.querySelector("[data-resume-quick]").onclick=startQuick;
  panel.querySelector("[data-replace-quick]").onclick=prepare;
 }
+const families=[[1,"Peixe Fresco"],[2,"Marisco Fresco"],[3,"Marisco Cozido"],[0,"Barcas"],[4,"Congelados"]];
+function qPicker(){
+ const family=families.find(([id])=>id===quick.family);
+ if(!family)return `<div class="catalog-families" role="group" aria-label="Famílias">${families.map(([id,name])=>
+  `<button type="button" data-qcategory="${id}"><span>${icon(categoryIcons[id],26)}</span>${name}${icon("right")}</button>`).join("")}</div>`;
+ const products=catalog.filter(p=>p.cat===quick.family&&p.name!=="Folha de balcão");
+ return `<button type="button" class="catalog-parent" data-qact="families">${icon("right")}${family[1]}</button>
+  <div class="catalog-products" role="group" aria-label="Produtos">${products.map(p=>
+   `<button type="button" class="btn" data-qproduct="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>`;
+}
 function qEditor(continueButton){
- const p=product(qEntry?.product);
- const openCatalog=panel.querySelector("#qItemForm .quick-catalog")?.open;
- const shortcuts=["robalo","dourada","gamba"];
- const picker=`<div class="quiz-options" role="group" aria-label="Artigos habituais">${shortcuts.map(id=>`<button type="button" data-shortcut="${id}" aria-pressed="${p?.id===id&&qEntry.name===p.name}">${esc(product(id).name)}</button>`).join("")}</div>
- <details class="quick-catalog quiz-section" ${openCatalog?"open":""}><summary>Todos os artigos</summary>
- <div class="quiz-options" role="group" aria-label="Categoria">${categories.map((name,n)=>`<button type="button" data-qcategory="${n}" aria-pressed="${p?.cat===n}">${esc(name)}</button>`).join("")}</div>
- <div class="quiz-options" role="group" aria-label="Produtos">${catalog.filter(x=>x.cat===p?.cat&&x.name!=="Folha de balcão").map(x=>`<button type="button" data-qproduct="${esc(x.id)}" aria-pressed="${qEntry.name===x.name}">${esc(x.name)}</button>`).join("")}</div>
- ${p&&p.cat!==0?qinput("Produto","i.name",qEntry.name,'required maxlength="100" placeholder="Nome do produto"'):""}</details>`;
- if(!qEntry)return picker;
+ if(!qEntry)return qPicker();
+ const p=product(qEntry.product);
  const cutOptions=cuts.map(x=>[x,x]);
  if(p.cat===1&&!cuts.includes(qEntry.cut))cutOptions.unshift([qEntry.cut,qEntry.cut||"Corte por indicar"]);
  const cut=p.cat===1?`<label class="field"><span>Preparação</span><select data-qf="i.cut">${opts(cutOptions,qEntry.cut)}</select></label>`:"";
  const instructions=qinput("Instruções do artigo (opcional)","i.note",qEntry.note,'maxlength="200" placeholder="Ex. embalar em separado"');
- return `<div class="editor">${picker}
- ${(!shortcuts.includes(p.id)||qEntry.name!==p.name)?`<strong>${esc(qEntry.name||p.name)}</strong>`:""}
+ return `<div class="editor">
+ <button class="catalog-parent" type="button" data-qact="products" title="Trocar artigo">${icon("right")}${esc(qEntry.name||p.name)}</button>
+ ${p.cat!==0?`<details class="quiz-section"><summary>Alterar nome do produto</summary>${qinput("Produto","i.name",qEntry.name,'required maxlength="100"')}</details>`:""}
  ${p.cat===0?`<p class="boat-price">${icon("boat",16)} ${esc(p.size)} · Referência de ${p.budget} € em marisco por barca</p><div class="form-grid three">${qinput("N.º de barcas","i.qty",qEntry.qty,'type="number" min="1" max="9999" step="1" required')}${qinput("Pessoas por barca","i.people",qEntry.people,'type="number" min="1" max="300" step="1" required')}${qinput("Marisco por barca (€)","i.budget",qEntry.budget,`type="number" min="${boatBudgets[p.id][0]}" max="${boatBudgets[p.id][1]}" step="0.01" required`)}</div><label class="field"><span>Tipo de serviço</span><select data-qf="i.use">${opts(["Refeição","Petisco"].map(x=>[x,x]),qEntry.use)}</select></label>`:
  `${p.cat===1?`<div class="quiz-options" role="group" aria-label="Forma de encomendar"><button type="button" data-qmeasure="weight" aria-pressed="${qEntry.measure!=="pieces"}">Ao quilo</button><button type="button" data-qmeasure="pieces" aria-pressed="${qEntry.measure==="pieces"}">À peça</button></div>`:""}<div class="form-grid">${qinput(qEntry.measure==="pieces"?"Número de peixes":"Quantidade ("+p.unit+")","i.qty",qEntry.qty,`type="number" min="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" max="9999" step="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" required`)}${qEntry.measure==="pieces"?qinput("Peso aproximado por peixe (kg)","i.weight",qEntry.weight,'type="number" min="0.01" max="100" step="0.01" required'):""}</div>`}
  ${p.cat===1?`<div class="quick-prep" role="group" aria-label="Preparação do artigo">
@@ -1233,19 +1254,61 @@ function qEditor(continueButton){
 function catalogFooter(action){
  return `<div class="counter-footer"><div class="counter-bottom"><button type="button" class="text-action back-to-sheet">Voltar aos Post its</button>${action}</div></div>`;
 }
+function drawCatalogName(catalogView){
+ const next='<button class="btn primary" type="submit">Continuar</button>';
+ const person={kind:quick.type,name:quick.name,typed:quick.typed&&!decodeNameDrawing(quick.name)};
+ (catalogView||panel).innerHTML=modalHead("Catálogo","Para quem é?")+`<form id="qNameForm" class="counter-form">
+  ${counter.nameFields(person,"catalog")}
+  <p data-name-error role="alert"></p>
+  ${catalogView?catalogFooter(next):`<div class="form-foot">${next}</div>`}</form>`;
+ const form=$("#qNameForm"),pad=$("#catalogNamePad"),field=$("#catalogName");
+ counter.updateRecents();
+ function write(name){
+  quick.name=name;quick.contact=null;quick.touched=true;quick.nameFromCatalog=true;
+  form.querySelector("[data-name-error]").textContent="";
+  persistQuick();
+ }
+ if(pad)openPad(pad,decodeNameDrawing(quick.name),png=>write(png?encodeNameDrawing(png):""),{undo:true,minDisplayHeight:105});
+ if(field)field.oninput=()=>write(field.value);
+ function proceed(){
+  if(!quick.name.trim()){
+   form.querySelector("[data-name-error]").textContent="Indique o nome para continuar.";
+   field?.focus();return;
+  }
+  quick.identifying=false;quick.touched=true;drawQuick();dialog.scrollTop=0;
+ }
+ form.onsubmit=event=>{event.preventDefault();proceed();};
+ form.onclick=event=>{
+  const b=event.target.closest("button");if(!b)return;
+  if(b.dataset.contact){
+   const c=counter.contact(b.dataset.contact);if(!c)return;
+   Object.assign(quick,{type:c.kind,name:c.name,contact:c.contact_id,typed:!decodeNameDrawing(c.name),nameFromCatalog:true});
+   proceed();return;
+  }
+  if(b.dataset.choice&&b.dataset.choice!==quick.type){
+   quick.type=b.dataset.choice;quick.typed=false;
+  }else if(b.hasAttribute("data-type-name")||b.hasAttribute("data-draw-name")){
+   quick.typed=b.hasAttribute("data-type-name");
+  }else return;
+  write("");drawQuick();
+  if(quick.typed)$("#catalogName")?.focus();
+ };
+}
 function drawQuick(){
  if(!quick)return;
  persistQuick();
- const cart=quick.items.map((i,k)=>`<div class="cart-row"><div><strong>${esc(label(i))} ${product(i.product).cat===0&&i.qty>1?"× "+fmtQty(i.qty):""}</strong><small>${esc(lineDescription(i))}</small></div><button type="button" class="textbtn" data-qedit="${k}">Editar</button><button type="button" class="close" data-qremove="${k}" aria-label="Remover ${esc(label(i))}">${icon("trash",16)}</button></div>`).join("");
  const catalogView=panel.querySelector("#sheetCatalog");
- const head=catalogView?modalHead("Nova encomenda","Catálogo"):modalHead("EQUIPA","Nova encomenda");
- const next=qEntry?'<button type="submit" form="qItemForm" class="btn primary" data-qfinish>Continuar</button>':'<button type="button" data-qact="next" class="btn primary">Continuar</button>';
+ if(quick.identifying||!quick.name.trim()){drawCatalogName(catalogView);return;}
+ const cart=quick.items.map((i,k)=>`<div class="cart-row"><div><strong>${esc(label(i))} ${product(i.product).cat===0&&i.qty>1?"× "+fmtQty(i.qty):""}</strong><small>${esc(lineDescription(i))}</small></div><button type="button" class="textbtn" data-qedit="${k}">Editar</button><button type="button" class="close" data-qremove="${k}" aria-label="Remover ${esc(label(i))}">${icon("trash",16)}</button></div>`).join("");
+ const repeat=quick.repeat&&!catalogView;
+ const head=repeat?modalHead("Equipa","Nova encomenda"):modalHead("Catálogo",`<button class="catalog-customer" type="button" data-qact="name" aria-label="Alterar nome"><span>${displayName(quick.name)}</span>${icon("pencil",18)}</button>`);
+ const next=qEntry?'<button type="submit" form="qItemForm" class="btn primary" data-qfinish>Continuar</button>':qEdit>=0?'<button type="button" data-qact="canceledit" class="btn">Cancelar edição</button>':quick.items.length?'<button type="button" data-qact="next" class="btn primary">Continuar</button>':"";
  const edit='<button type="button" class="btn minor" data-qact="prev">Editar artigos</button>';
  const confirm=`<button type="submit" class="btn primary" ${busy?"disabled":""}>${icon("check",16)}${busy?"A registar…":"Confirmar encomenda"}</button>`;
- (catalogView||panel).innerHTML=head+`<div class="modal-body"><div class="steps"><span class="${qStep===1?"current":""}">1 &nbsp; Artigos</span><span class="${qStep===2?"current":""}">2 &nbsp; Cliente e horário</span></div>${qError?`<div class="error" role="alert">${esc(qError)}</div>`:""}
+ (catalogView||panel).innerHTML=head+`<div class="modal-body"><h3 class="catalog-section">${qStep===1?(qEntry?"Artigo":quick.family==null?"Famílias":"Produtos"):repeat?"Cliente e horário":"Horário e entrega"}</h3>${qError?`<div class="error" role="alert">${esc(qError)}</div>`:""}
  ${qStep===1?`<form id="qItemForm">${qEditor(catalogView?"":next)}</form>${quick.items.length?`<div class="cart-title"><strong>Artigos na encomenda</strong><span class="total">${quick.items.length}</span></div><div class="cart-lines">${cart}</div>`:""}
- ${catalogView?catalogFooter(next):!qEntry?`<div class="form-foot">${next}</div>`:""}`:
- `<form id="qOrderForm"><div class="form-grid">${qinput("Nome do cliente ou restaurante","o.name",quick.name,'maxlength="80" required autocomplete="name"')}<label class="field"><span>Cliente</span><select data-qf="o.type">${opts([["particular","Particular"],["restaurante","Restaurante"]],quick.type)}</select></label></div>
+ ${catalogView?catalogFooter(next):!qEntry&&next?`<div class="form-foot">${next}</div>`:""}`:
+ `<form id="qOrderForm">${repeat?`<div class="form-grid">${qinput("Nome do cliente ou restaurante","o.name",quick.name,'maxlength="80" required autocomplete="name"')}<label class="field"><span>Cliente</span><select data-qf="o.type">${opts([["particular","Particular"],["restaurante","Restaurante"]],quick.type)}</select></label></div>`:""}
  <div class="form-grid">${qinput("Telemóvel (opcional)","o.phone",quick.phone,'type="tel" maxlength="25" autocomplete="off" placeholder="9 dígitos ou +indicativo"')}<label class="field"><span>Modalidade</span><select data-qf="o.delivery">${opts(["Levantamento","Entrega"].map(x=>[x,x]),quick.delivery)}</select></label></div>
  ${quick.delivery==="Entrega"?qinput("Morada de entrega","o.address",quick.address,'maxlength="200" autocomplete="street-address" required'):""}
  <div class="form-grid">${qinput("Dia","o.day",quick.day,`type="date" min="${dayNow()}" max="${shiftDay(dayNow(),365)}" required`)}${qinput("Hora pretendida","o.time",quick.time,'type="time" required')}</div><label class="field"><span>Notas de preparação (opcional)</span><textarea data-qf="o.note" maxlength="600" rows="2">${esc(quick.note)}</textarea></label><label class="checkfield"><input type="checkbox" data-qf="o.priority" ${quick.priority?"checked":""}> Encomenda prioritária</label>
@@ -1261,6 +1324,7 @@ async function submitQuick(){
  try{
   const result=await deliveryQueue.submit("rpc/create_order",orderPayload(pending));
   if(quick!==pending)return;
+  counter.finishCatalog(pending);
   quick=null;qEntry=null;qStep=1;
   await showReceipt(result,pending);
  }catch(e){if(quick===pending){qError=e.message||"Não foi possível registar o pedido.";busy=false;drawQuick();dialog.scrollTop=0;}}finally{busy=false;}
@@ -1332,7 +1396,7 @@ document.addEventListener("submit",e=>{
   const item={...qEntry,qty:Number(qEntry.qty),weight:Number(qEntry.weight||1),people:Number(qEntry.people),budget:Number(qEntry.budget)};
   quick.touched=true;
   if(qEdit>=0)quick.items[qEdit]=item;else quick.items.push(item);
-  qEdit=-1;qEntry=null;qStep=e.submitter?.hasAttribute("data-qfinish")?2:1;
+  qEdit=-1;qEntry=null;quick.family=null;qStep=e.submitter?.hasAttribute("data-qfinish")?2:1;
   drawQuick();dialog.scrollTop=0;return;
  }
  if(e.target.id==="qOrderForm"&&quick){e.preventDefault();submitQuick();return;}
@@ -1416,12 +1480,13 @@ document.addEventListener("click",async e=>{
  if(b.dataset.task){await mutate(findOrder(detailId),b.dataset.task,{station:b.dataset.s||station});return;}
  if(quick&&b.closest("#dialog")&&busy)return;
  if(quick&&b.closest("#qItemForm"))quick.touched=true;
- if(quick&&b.dataset.qcategory!==undefined){qEntry=qDefault(catalog.find(p=>p.cat===Number(b.dataset.qcategory)).id);drawQuick();return;}
- if(quick&&(b.dataset.qproduct||b.dataset.shortcut)){
-  panel.querySelector(".quick-catalog").open=false;
-  qEntry=qDefault(b.dataset.qproduct||b.dataset.shortcut);
-  if(b.dataset.shortcut&&product(qEntry.product).cat===1)qEntry.measure="pieces";
-  drawQuick();return;
+ if(quick&&b.dataset.qcategory!==undefined){
+  quick.family=Number(b.dataset.qcategory);qEntry=null;drawQuick();dialog.scrollTop=0;return;
+ }
+ if(quick&&b.dataset.qproduct){
+  qEntry=qDefault(b.dataset.qproduct);
+  if(["robalo","dourada"].includes(qEntry.product))qEntry.measure="pieces";
+  drawQuick();dialog.scrollTop=0;return;
  }
  if(quick&&b.dataset.qmeasure){qEntry.measure=b.dataset.qmeasure;qEntry.qty=1;drawQuick();return;}
  if(quick&&b.dataset.qprep==="fillet"){setQuickCut(qEntry.cut==="Em filetes"?cuts[0]:"Em filetes");return;}
@@ -1433,13 +1498,22 @@ document.addEventListener("click",async e=>{
  if(quick&&b.dataset.qedit!==undefined){qEdit=+b.dataset.qedit;qEntry={...quick.items[qEdit]};drawQuick();dialog.scrollTop=0;return;}
  if(quick&&b.dataset.qremove!==undefined){
   const removed=Number(b.dataset.qremove);quick.items.splice(removed,1);
-  if(qEdit===removed){qEdit=-1;qEntry=null;}else if(qEdit>removed)qEdit--;
-  if(!quick.items.length&&!qEntry)qEntry={...qDefault("robalo"),measure:"pieces"};
+  if(qEdit===removed){qEdit=-1;qEntry=null;quick.family=null;}else if(qEdit>removed)qEdit--;
   drawQuick();return;
  }
  if(quick&&b.dataset.qact){
   const a=b.dataset.qact;
-  if(a==="canceledit"){qEdit=-1;qEntry=null;drawQuick();return;}
+  if(a==="name"){
+   quick.identifying=true;quick.typed=!decodeNameDrawing(quick.name);qError="";
+   drawQuick();dialog.scrollTop=0;
+   if(!panel.querySelector("#sheetCatalog"))void counter.refreshContacts();
+   return;
+  }
+  if(a==="products"||a==="families"||a==="canceledit"){
+   if(a==="canceledit")qEdit=-1;
+   quick.family=a==="products"?product(qEntry.product).cat:null;
+   qEntry=null;qError="";drawQuick();dialog.scrollTop=0;return;
+  }
   if(a==="next"&&!quick.items.length)return;
   qStep=a==="next"?2:1;qError="";drawQuick();dialog.scrollTop=0;return;
  }
@@ -1476,9 +1550,15 @@ document.addEventListener("visibilitychange",()=>{
  if(!document.hidden){refreshQueueDay();sync();}
 });
 document.querySelector("#retrySync").onclick=sync;
-const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,displayName,trashButton,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
+const counter=counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displayName,trashButton,rest,today:dayNow,lastDay:()=>shiftDay(dayNow(),365),keyFor,mkKey,onCatalog:startQuick,submit:deliveryQueue.submit,
  async onSaved(result){
   const epoch=sessionEpoch;
+  // The sheet used the shared name. Keep a separate catalogue order if it has products.
+  restoreQuick();
+  if(quick&&quick.sheetKey===counter.current().requestKey&&!qEntry&&!quick.items.length){
+   forgetDraft({user:teamSession.user.id,token:quick.requestKey,path:"rpc/create_order"});
+   quick=null;
+  }
   if(result.id){
    let o;try{o=await readOne(result.id);}catch{/* A folha já foi registada na loja. */}
    if(epoch!==sessionEpoch)return;

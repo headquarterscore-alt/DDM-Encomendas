@@ -157,18 +157,21 @@ async function submitMixed(page, name) {
   const tap = label => button(page, label).tap();
   await tap('Nova encomenda');
   await tap('Usar catálogo');
+  await tap('Restaurante');
+  await page.locator('#catalogName').fill(name);
+  await tap('Continuar');
+  await tap('Peixe Fresco');
   await tap('Robalo');
   await page.getByLabel('Número de peixes').fill('4');
   await page.getByLabel('Peso aproximado por peixe (kg)').fill('1');
   await tap('Filetes');
   await tap('Adicionar à encomenda');
-  await page.locator('#qItemForm .quick-catalog summary').tap();
   await page.locator('[data-qcategory="0"]').tap();
   await page.locator('[data-qproduct="bm"]').tap();
   await page.getByLabel('Pessoas por barca').fill('6');
   await page.locator('[data-qf="i.budget"]').fill('120');
   await tap('Continuar');
-  await page.getByLabel('Nome do cliente ou restaurante').fill(name);
+  await page.locator('#dialog').getByText(name,{exact:true}).waitFor();
   await page.getByLabel('Dia', {exact:true}).fill(day);
   await page.getByLabel('Hora pretendida').fill('18:30');
   await page.getByLabel('Encomenda prioritária').check();
@@ -180,7 +183,7 @@ async function submitMixed(page, name) {
   return page.evaluate(()=>window.submittedAt);
 }
 
-async function received(page, number) {
+async function received(page, number, name) {
   const ticket = card(page, number);
   // Medir no primeiro fotograma com o cartão, sem a espera progressiva do Playwright.
   const arrival = await page.waitForFunction(key => {
@@ -189,6 +192,7 @@ async function received(page, number) {
   }, id(number));
   const at = await arrival.jsonValue();
   assert.equal(await ticket.count(), 1);
+  assert.equal(await ticket.locator('.ticket-customer').innerText(), name);
   const text = await ticket.locator('.ticket-products').innerText();
   if (await ticket.evaluate(el => el.classList.contains('barcas-ticket'))) {
     assert.match(text, /120 €[\s\S]*Barca média[\s\S]*6 pessoas/);
@@ -224,7 +228,7 @@ async function run(browser) {
   // Variar o momento da confirmação dentro do intervalo de atualização.
   await wait(Number(process.env.DDM_PAUSE_MS || 0));
   const [confirmed, ...arrivals] = await Promise.all([
-    submitMixed(phone, 'Mar Azul'), received(fish,101), received(boats,101)
+    submitMixed(phone, 'Mar Azul'), received(fish,101,'Mar Azul'), received(boats,101,'Mar Azul')
   ]);
   const online = arrivals.map(t => t-confirmed);
   assert.ok(online.every(t => t >= 0));
@@ -232,6 +236,7 @@ async function run(browser) {
   console.log('Confirmação → cartão na fila (ms)', {peixe:online[0], barcas:online[1]});
   await queues(61);
   assert.equal(shop.attempts.length, 1);
+  assert.equal(shop.rows[100].customer_type,'restaurante');
   if (process.argv.includes('--capturas')) {
     const dir = resolve(root, 'docs/sincronizacao');
     mkdirSync(dir, {recursive:true});
@@ -269,7 +274,7 @@ async function run(browser) {
   assert.equal(shop.attempts.length, 1, 'Nenhum envio adicional sem rede');
   const start = Date.now();
   const [peixe, barcas, ack] = await Promise.all([
-    received(fish,102), received(boats,102),
+    received(fish,102,'Casa da Ria'), received(boats,102,'Casa da Ria'),
     phone.waitForFunction(()=>document.querySelector('#pendingOrders').hidden && Date.now(), null,
       {timeout:25000}).then(handle=>handle.jsonValue()),
     devices[0].setOffline(false)
@@ -277,6 +282,7 @@ async function run(browser) {
   console.log('Reconexão → cartão na fila (ms)', {peixe:peixe-start, barcas:barcas-start, confirmado:ack-start});
   await queues(61);
   assert.equal(shop.rows.length,102);
+  assert.equal(shop.rows[101].customer_type,'restaurante');
   assert.deepEqual(shop.attempts.map(a=>a.id), [id(101),id(102),id(102)]);
   assert.equal(shop.attempts[1].token, shop.attempts[2].token);
   if (realtime) await checkRemoteChanges(devices);
