@@ -197,7 +197,7 @@ nav [data-nav],.ticket .ref,.ticket-customer,.task-btns .btn,.global .btn,.list-
 .counter-form [data-sheet-message]:not(:empty){position:sticky;bottom:6px;background:white;padding:8px}
 .counter-bottom .btn.primary{background:#114e63;border-color:#114e63}
 .counter-form [data-sheet-message]:empty{display:none}.counter-form [data-sheet-message]{color:#8a3e0a}
-.counter-form .text-action{min-height:44px;justify-self:start;color:#155a70;text-decoration:underline}
+.counter-form .text-action,.counter-bottom .text-action{min-height:44px;justify-self:start;color:#155a70;text-decoration:underline}
 .counter-ticket{display:flex;flex-direction:column;align-items:stretch;border-top:3px solid #46a8a6}
 .bancada-ticket .ticket-deadline{padding:0;margin:0 0 4px;background:transparent;gap:8px;justify-content:flex-start}
 .bancada-ticket .ticket-customer{min-height:44px}

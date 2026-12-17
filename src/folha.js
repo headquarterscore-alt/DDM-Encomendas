@@ -168,7 +168,11 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,displayName
   form.onclick=e=>{
    if(saving)return;
    const b=e.target.closest('button');if(!b)return;
-   if(b.hasAttribute("data-catalog")){onCatalog();return;}
+   if(b.hasAttribute("data-catalog")){
+    // A previous sheet may still be loading. Do not let it replace the catalogue.
+    readVersion++;updateCopyActions();
+    onCatalog();return;
+   }
    if(b.dataset.choice&&sheet.kind!==b.dataset.choice){sheet.kind=b.dataset.choice;Object.assign(sheet,freshIdentity(),{selected:false});}
    else if(b.dataset.contact){const c=contacts.find(c=>c.contact_id===b.dataset.contact);if(!c)return;Object.assign(sheet,{kind:c.kind,contact:c.contact_id,name:c.name,selected:true});}
    else if(b.hasAttribute('data-other'))Object.assign(sheet,freshIdentity(),{selected:false});

@@ -122,6 +122,7 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
    assert.equal(await card(barcas).count(),index===1?1:0);
   }
   await barcas.setViewportSize({width:1440,height:1100});
+  await barcas.getByRole('button',{name:'Todas',exact:true}).waitFor();
   assert.equal(await barcas.locator('.lane:visible').count(),2);
   await barcas.getByRole('button',{name:'Todas',exact:true}).click();
   assert.ok(await card(barcas).isVisible());
