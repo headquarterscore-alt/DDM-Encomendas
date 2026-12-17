@@ -69,7 +69,6 @@ module.exports=async function testLastSheet(browser,url,base){
   });
 
   const button=name=>page.getByRole('button',{name,exact:true});
-  const contact=i=>page.locator('[data-contact="'+contacts[i].contact_id+'"]');
   const copy=button('Usar última folha'),paper=page.locator('#counterOrderPad canvas');
   const currentDraft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith('-Folha')))));
   const waitDrawing=drawing=>page.waitForFunction(expected=>{
@@ -84,9 +83,16 @@ module.exports=async function testLastSheet(browser,url,base){
   const write=async()=>{await startStroke();await page.mouse.up();};
   const requestFor=i=>req=>new URL(req.url()).searchParams.get('counter_contact_id')==='eq.'+contacts[i].contact_id;
   await page.goto(url+'/#encomendas/bancada');await button('Nova encomenda').click();
-  const all=page.getByText('Ver todos',{exact:true}),search=page.getByRole('searchbox',{name:'Pesquisar pelo nome'});
-  const results=page.locator('[data-contact-results]');
-  assert.ok(await contact(0).isVisible(),'restaurante recente a um toque');
+  const form=page.locator('#counterForm');
+  const all=form.locator('[data-pick-name]'),search=form.getByRole('searchbox',{name:'Pesquisar pelo nome'});
+  const results=form.locator('[data-contact-results]');
+  const contact=i=>results.locator('[data-contact="'+contacts[i].contact_id+'"]');
+  const changeTo=async i=>{
+   await button('Alterar contacto').click();await all.click();await contact(i).click();
+  };
+  await form.locator('[data-pick-name]:enabled').waitFor();
+  assert.ok(await search.isHidden(),'a lista de contactos começa recolhida');
+  assert.equal(await form.locator('[data-contact]:visible').count(),0,'o modo Cliente abre sem atalhos de contactos');
   await all.click();await results.getByRole('button',{name:'Nome manuscrito'}).waitFor();
   await search.fill('ddm');await results.getByText('Sem contactos com esse nome.').waitFor();
   assert.equal(await currentDraft(),null,'a pesquisa por si só não cria um rascunho');
@@ -98,7 +104,7 @@ module.exports=async function testLastSheet(browser,url,base){
   assert.equal((await currentDraft()).contact,contacts[3].contact_id);
   await button('Alterar contacto').click();await all.click();await search.fill('mar azul');
   assert.equal(await results.getByRole('button',{name:'Mar Azul',exact:true}).count(),2);
-  await results.locator('[data-contact="'+contacts[0].contact_id+'"]').click();
+  await contact(0).click();
   await page.getByLabel('Dia de levantamento').fill(tomorrow);
   await page.getByLabel('Hora de levantamento').fill('09:45');
   // An old drawing arriving late must not replace the open catalogue.
@@ -112,7 +118,7 @@ module.exports=async function testLastSheet(browser,url,base){
   assert.ok(await copy.isEnabled());
   delay=true;
   const pending=page.waitForRequest(requestFor(0));await copy.click();await pending;
-  await button('Alterar contacto').click();await contact(1).click();
+  await changeTo(1);
   const stale=page.waitForResponse(res=>requestFor(0)(res.request()));release();await stale;
   fail=true;
   const failed=page.waitForResponse(res=>res.status()===503&&requestFor(1)(res.request()));
@@ -120,7 +126,7 @@ module.exports=async function testLastSheet(browser,url,base){
   assert.equal((await currentDraft()).drawing,'');
   await copy.click();await waitDrawing(drawings[1]);
   await button('Retirar cópia').click();await waitDrawing('');
-  await button('Alterar contacto').click();await contact(0).click();
+  await changeTo(0);
 
   delay=true;
   const writing=page.waitForRequest(requestFor(0));await copy.click();await writing;
@@ -143,7 +149,7 @@ module.exports=async function testLastSheet(browser,url,base){
   assert.equal(await page.getByLabel('Dia de levantamento').inputValue(),tomorrow);
   assert.equal(await page.getByLabel('Hora de levantamento').inputValue(),'09:45');
   assert.equal(sent.length,0);
-  await button('Guardar').click();await page.locator('#counterForm').waitFor({state:'hidden'});
+  await button('Continuar').click();await form.waitFor({state:'hidden'});
   assert.equal(sent.length,1);assert.equal(sent[0].contact_id,contacts[0].contact_id);
   assert.equal(sent[0].client_token,copied.requestKey);assert.notEqual(sent[0].client_token,source.client_token);
   assert.equal(sent[0].day,tomorrow);assert.equal(sent[0].time,'09:45');

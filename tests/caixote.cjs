@@ -75,7 +75,7 @@ async function sheet(page,name){
  const box=await canvas.boundingBox();
  await page.mouse.move(box.x+14,box.y+20);await page.mouse.down();
  await page.mouse.move(box.x+70,box.y+32,{steps:5});await page.mouse.up();
- await button(page,'Guardar').tap();await page.locator('#counterForm').waitFor({state:'hidden'});
+ await button(page,'Continuar').tap();await page.locator('#counterForm').waitFor({state:'hidden'});
  return page.locator('#pendingOrders article').filter({hasText:name});
 }
 async function testLocal(context,url){

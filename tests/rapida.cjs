@@ -229,7 +229,7 @@ module.exports=async function testQuick(browser,url,base){
   await click('Restaurante');
   await p.getByLabel('Nome do restaurante').fill('Mar Azul');
   await writeOn('#counterOrderPad canvas');
-  await p.locator('#counterOrderPad button').click();await click('Guardar');
+  await p.locator('#counterOrderPad button').click();await click('Continuar');
   assert.match(await p.locator('[data-sheet-message]').innerText(),/Escreva o pedido/);
   await writeOn('#counterOrderPad canvas');
   const paper=p.locator('#counterOrderPad canvas');
@@ -242,9 +242,9 @@ module.exports=async function testQuick(browser,url,base){
   assert.ok(await paper.evaluate(c=>c.height)>before,'a folha cresceu');
   await p.reload();await plus.click();
   await p.waitForFunction(h=>document.querySelector('#counterOrderPad canvas')?.height>h,before);
-  assert.ok(await paper.evaluate(c=>c.getContext('2d').getImageData(0,400,c.width,60).data.some((v,i)=>i%4===3&&v>0)),'última linha preservada');
+  assert.ok(await paper.evaluate((c,h)=>c.getContext('2d').getImageData(0,h-60,c.width,60).data.some((v,i)=>i%4===3&&v>0),before),'última linha preservada');
   assert.equal(await p.getByLabel('Nome do restaurante').inputValue(),'Mar Azul');
-  await click('Guardar');await p.locator('#counterForm').waitFor({state:'hidden'});
+  await click('Continuar');await p.locator('#counterForm').waitFor({state:'hidden'});
   const firstSheet=rows.find(o=>o.counter_sheet);
   const card=p.locator('[data-order="'+firstSheet.id+'"]');
   assert.equal(await card.locator('.ticket-deadline').count(),0);
@@ -290,9 +290,9 @@ module.exports=async function testQuick(browser,url,base){
   await families.waitFor();
   assert.equal(await dialog.locator('.catalog-customer').innerText(),'Mar Azul');
   await click('Voltar aos Post its');
-  assert.equal(await dialog.locator('#dialog-title').innerText(),'Mar Azul');
+  assert.equal(await dialog.locator('#counterCustomer').innerText(),'Mar Azul');
   await writeOn('#counterOrderPad canvas');
-  await p.getByLabel('Hora de levantamento').fill('18:00');await click('Guardar');
+  await p.getByLabel('Hora de levantamento').fill('18:00');await click('Continuar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
   assert.equal(rows.filter(o=>o.counter_contact_id===firstSheet.counter_contact_id).length,2);
   assert.equal(await p.evaluate(()=>Object.keys(localStorage).some(k=>k.endsWith('-Rapida'))),false,'a folha guardada consumiu o nome escolhido no catálogo');
@@ -311,7 +311,7 @@ module.exports=async function testQuick(browser,url,base){
   await click('Fechar');
   await click('Hoje');
   assert.equal(await card.locator('.ticket-deadline').count(),0);
-  await plus.click();await writeOn('#counterNamePad canvas');await writeOn('#counterOrderPad canvas');await click('Guardar');
+  await plus.click();await writeOn('#counterNamePad canvas');await writeOn('#counterOrderPad canvas');await click('Continuar');
   await p.locator('#counterForm').waitFor({state:'hidden'});
   assert.ok(rows.at(-1).customer_name.startsWith('ddm-ink:'));
   await p.goto(url+'/#historico');await click('Clientes e restaurantes');await click('Mar Azul');

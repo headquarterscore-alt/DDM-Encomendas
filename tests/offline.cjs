@@ -79,7 +79,7 @@ module.exports = async function testOffline(browser,url,base) {
   await click('Nova encomenda');await click('Restaurante');
   await page.getByLabel('Nome do restaurante').fill('Mar Azul');
   await writeOn(page,'#counterOrderPad canvas');
-  await click('Guardar');
+  await click('Continuar');
   await page.locator('#counterForm').waitFor({state:'hidden'});
   await count(1);
 
@@ -162,7 +162,7 @@ module.exports = async function testOffline(browser,url,base) {
   const draftKey='ddm-questionario-2-'+owner.user.id+'-Folha';
   const savedDraft=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),draftKey);
   assert.ok(savedDraft.drawing&&savedDraft.requestKey);
-  await click('Guardar');
+  await click('Continuar');
   await page.getByRole('heading',{name:'Inicia sessão'}).waitFor();
   await page.waitForFunction(()=>!localStorage.getItem('ddm-equipa-auth'));
   assert.equal(expiredToken,savedDraft.requestKey);
@@ -180,6 +180,6 @@ module.exports = async function testOffline(browser,url,base) {
   const freshDraft=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),draftKey);
   assert.ok(freshDraft.requestKey&&freshDraft.requestKey!==expiredToken);
   assert.equal(freshDraft.drawing,'');
-  console.log('PASS: sessão expirada durante Guardar, reenvio único após login e nova folha sem rascunho anterior');
+  console.log('PASS: sessão expirada durante o registo, reenvio único após login e nova folha sem rascunho anterior');
  }finally{await context.close();}
 };
