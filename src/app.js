@@ -91,7 +91,7 @@ let savingId=null,saveMessage="";
 try{station=localStorage.getItem("ddm-posto")==="barcas"?"barcas":"bancada";focusMode=localStorage.getItem("ddm-modo-posto")==="true";}catch{}
 try{allQueueDays=localStorage.getItem("ddm-fila-todos-os-dias")==="true";}catch{}
 const dialog=$("#dialog"),panel=$("#dialogContent"),main=$("#main");
-const wideQueue=matchMedia("(min-width: 1150px)");
+const wideQueue=matchMedia("(min-width: 980px)");
 const phoneQueue=matchMedia("(max-width: 690px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)");
 phoneQueue.addEventListener("change",()=>{if(focusMode)render();});
 
