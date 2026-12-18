@@ -213,10 +213,10 @@ function respond(url,options){
   }
   return reply({trashed:true});
  }
- if((path==="create_order"||path==="create_counter_sheet")&&discardedTokens.includes(body.payload?.client_token)){
+ if((path==="create_order"||path==="create_order_with_drawings"||path==="create_counter_sheet")&&discardedTokens.includes(body.payload?.client_token)){
   return reply({code:"P0001",message:"Esta encomenda foi retirada."},400);
  }
- if(path==="create_order"){
+ if(path==="create_order"||path==="create_order_with_drawings"){
   const p=body.payload;
   const previous=rows.find(o=>o.client_token===p.client_token);
   if(previous)return reply({id:previous.id,duplicate:true});

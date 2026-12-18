@@ -324,6 +324,6 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
 function isSheetDrawing(src){
  return typeof src==="string"&&src.length<=450000&&/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(src);
 }
-export function sheetImage(src){
- return isSheetDrawing(src)?`<img class="counter-ink" src="${src}" alt="Pedido manuscrito">`:"";
+export function sheetImage(src,instructions=false){
+ return isSheetDrawing(src)?`<img class="counter-ink" src="${src}" alt="${instructions?"Instruções desenhadas":"Pedido manuscrito"}">`:"";
 }
