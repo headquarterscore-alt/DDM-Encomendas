@@ -56,21 +56,34 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
  function fillRecents(box){
   const kind=box.dataset.recents;
   const list=contacts.filter(c=>c.kind===kind);
-  const favourites=kind==="particular"?contacts.filter(c=>c.kind==="restaurante").slice(0,2):[];
-  const shortcuts=box.querySelector('[data-contact-shortcuts]'),picker=box.querySelector('details');
-  shortcuts.innerHTML=recentButtons(favourites,"data-contact",icon("fork"))+recentButtons(list.slice(0,3),"data-contact");
-  box.hidden=!shortcuts.childElementCount;
-  picker.hidden=list.length<=3;
-  if(picker.hidden)picker.open=false;
+  const trigger=box.closest("#counterForm")?.querySelector("[data-pick-name]");
+  const picker=trigger?box:box.querySelector('details');
   const search=picker.querySelector('input'),results=picker.querySelector('[data-contact-results]');
   function filterContacts(){
-   if(!picker.open)return;
+   if(trigger?box.hidden:!picker.open)return;
    const normalize=name=>name.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
    const query=normalize(search.value);
    const matches=query?list.filter(c=>!decodeNameDrawing(c.name)&&normalize(c.name).includes(query)):list;
    results.innerHTML=recentButtons(matches,"data-contact")||'<p role="status">Sem contactos com esse nome.</p>';
   }
-  picker.ontoggle=filterContacts;
+  if(trigger){
+   // The sheet shows saved contacts only when the name label is opened.
+   trigger.disabled=!list.length;
+   if(!list.length){box.hidden=true;trigger.setAttribute("aria-expanded","false");}
+   trigger.onclick=()=>{
+    box.hidden=!box.hidden;
+    trigger.setAttribute("aria-expanded",String(!box.hidden));
+    filterContacts();
+   };
+  }else{
+   const favourites=kind==="particular"?contacts.filter(c=>c.kind==="restaurante").slice(0,2):[];
+   const shortcuts=box.querySelector('[data-contact-shortcuts]');
+   shortcuts.innerHTML=recentButtons(favourites,"data-contact",icon("fork"))+recentButtons(list.slice(0,3),"data-contact");
+   box.hidden=!shortcuts.childElementCount;
+   picker.hidden=list.length<=3;
+   if(picker.hidden)picker.open=false;
+   picker.ontoggle=filterContacts;
+  }
   search.oninput=filterContacts;
   search.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
   filterContacts();
@@ -95,14 +108,13 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
   await image.decode();
   return png;
  }
+ const contactSearch=`<label class="field">Pesquisar pelo nome<input type="search" autocomplete="off"></label>
+      <div class="contact-results" data-contact-results></div>`;
  function nameFields({kind,name,typed},prefix){
   const client=kind==="particular";
   return `<div class="counter-choices">${choice("particular","Cliente",client)}${choice("restaurante","Restaurante",!client)}</div>
     <div class="counter-recents" data-recents="${esc(kind)}" hidden><div class="counter-shortcuts" data-contact-shortcuts></div>
-     <details class="contact-picker" hidden><summary>Ver todos</summary>
-      <label class="field">Pesquisar pelo nome<input type="search" autocomplete="off"></label>
-      <div class="contact-results" data-contact-results></div>
-     </details></div>
+     <details class="contact-picker" hidden><summary>Ver todos</summary>${contactSearch}</details></div>
     ${!client||typed?`<label class="field">Nome ${client?"do cliente":"do restaurante"}<input id="${prefix}Name" maxlength="100" value="${esc(name)}" required></label>
     ${client?'<button type="button" class="text-action" data-draw-name>Desenhar nome</button>':""}`:
     `<div class="counter-label"><span>Nome<span class="name-suffix"> do cliente</span></span>
@@ -110,17 +122,33 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
      <button type="button" class="text-action" data-type-name>Usar teclado</button></div>
      ${pad(prefix+"NamePad","Desenhar nome do cliente",700,95)}`}`;
  }
+ function sheetIdentity(){
+  const client=sheet.kind==="particular",drawName=client&&!sheet.typed;
+  const label=client?"Nome do cliente":"Nome do restaurante";
+  const header=`<div class="counter-choices">${choice("particular","Cliente",client)}${choice("restaurante","Restaurante",!client)}
+   <button type="button" class="counter-close" data-act="close" aria-label="Fechar">${icon("close",32)}</button></div>`;
+  if(sheet.selected)return header+`<div class="counter-selected"><strong id="counterCustomer">${displayName(sheet.name)}</strong>
+   <button type="button" class="text-action" data-other>Alterar contacto</button></div>`;
+  return header+`<div class="counter-identity">
+   <div class="counter-label">
+    <button type="button" data-pick-name aria-expanded="false" aria-controls="counterContacts" disabled>${label}${icon("chev",16)}</button>
+    ${drawName?`<button type="button" class="text-action" aria-label="Limpar nome" data-clear-name disabled>Limpar<span> nome</span></button>
+    <button type="button" class="text-action" data-type-name>Usar teclado</button>`:client?'<button type="button" class="text-action" data-draw-name>Desenhar nome</button>':""}
+   </div>
+   <div id="counterContacts" data-recents="${esc(sheet.kind)}" hidden>${contactSearch}</div>
+   ${drawName?pad("counterNamePad","Desenhar nome do cliente",700,66):`<div class="field"><input id="counterName" aria-label="${label}" maxlength="100" value="${esc(sheet.name)}" required></div>`}
+  </div>`;
+ }
  function draw(){
   const named=sheet.selected;
-  panel.innerHTML=modalHead("Peixe-Marisco",named?displayName(sheet.name):"Folha de balcão")+`<form id="counterForm" class="counter-form">
-   ${named?"":nameFields(sheet,"counter")}
+  panel.innerHTML=`<span id="dialog-title" hidden>Nova encomenda</span><form id="counterForm" class="counter-form">
+   ${sheetIdentity()}
+   <div class="counter-paper">${pad("counterOrderPad","Escrever o pedido",900,180)}</div>
    <div class="counter-schedule"><label class="field"><span id="sheetDayLabel">${dayLabel()}</span><input type="date" aria-label="Dia de levantamento" id="sheetDay" required min="${today()}" max="${lastDay()}" value="${esc(sheet.day)}"></label>
    <label class="field"><span id="sheetTimeLabel">${esc(sheet.time)||"+ Hora"}</span><input type="time" id="sheetTime" aria-label="Hora de levantamento" value="${esc(sheet.time)}"></label>
-   ${named?'<button type="button" class="text-action counter-change" data-other>Alterar contacto</button>':""}</div>
-   <div class="counter-paper">${pad("counterOrderPad","Escrever o pedido",900,460)}
-    ${named?'<button class="btn use-last-sheet" type="button" data-use-last hidden>Usar última folha</button>':""}</div>
+   ${named?'<button class="btn use-last-sheet" type="button" data-use-last hidden>Usar última folha</button>':""}</div>
    <div class="counter-footer"><button type="button" class="text-action" data-remove-copy hidden>Retirar cópia</button><p data-sheet-message role="status"></p>
-   <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">Guardar</button></div></div></form>`;
+   <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">${icon("banknote",22)}Continuar${icon("banknote",22)}</button></div></div></form>`;
   updateRecents();
   const namePad=panel.querySelector('#counterNamePad');
   if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persistName();},
@@ -169,14 +197,12 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
   paper.addEventListener("lostpointercapture",event=>{
    if(event.pointerId===writingPointer){writingPointer=null;saveButton.disabled=remove.disabled=false;}
   });
-  let minDisplayHeight=205;
-  if(window.matchMedia("(max-width: 690px) and (orientation: portrait)").matches){
-   const dialogStyle=getComputedStyle(dialog);
-   const safeInsets=parseFloat(dialogStyle.paddingTop)+parseFloat(dialogStyle.paddingBottom);
-   const visibleHeight=Math.min(dialog.clientHeight,window.visualViewport?.height??dialog.clientHeight);
-   const controlsHeight=panel.offsetHeight-paper.querySelector("canvas").getBoundingClientRect().height;
-   minDisplayHeight=Math.max(205,Math.floor(visibleHeight-safeInsets-controlsHeight-12));
-  }
+  // Fit the initial paper between the name and schedule. Longer orders can still grow.
+  const style=getComputedStyle(dialog);
+  const insets=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth);
+  const visibleHeight=Math.min(parseFloat(style.maxHeight),window.visualViewport?.height??window.innerHeight);
+  const controlsHeight=form.offsetHeight-paper.querySelector("canvas").getBoundingClientRect().height;
+  const minDisplayHeight=Math.max(180,Math.floor(visibleHeight-insets-controlsHeight-3));
   openPad(paper,sheet.drawing,png=>{
    sheet.drawing=png;sheet.copied=!!history.copiedBase&&png===history.copiedBase;
    updateCopyActions();persist();

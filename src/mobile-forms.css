@@ -1,4 +1,58 @@
 #counterForm[hidden] { display: none; }
+/* Post its. The catalogue shares the dialog, but keeps its own header and footer. */
+#dialog #counterForm {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-block: 14px;
+}
+#counterForm .counter-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 56px;
+}
+#counterForm .counter-choices .btn { padding-inline: 5px; font-size: 16px; }
+#counterForm .counter-close {
+  display: grid; place-items: center;
+  height: 56px; padding: 0; color: #c62828;
+  background: transparent; border: 0; box-shadow: none;
+}
+#counterForm .counter-close .ico { stroke-width: 2.4; }
+#counterForm .counter-label { gap: 6px; flex-wrap: nowrap; }
+#counterForm [data-pick-name] {
+  display: inline-flex; align-items: center; gap: 2px;
+  min-height: 44px; padding: 0; text-align: left;
+}
+#counterForm [data-pick-name]:disabled { opacity: 1; cursor: default; }
+#counterForm [data-pick-name]:disabled .ico, #counterForm [data-clear-name]:disabled { display: none; }
+#counterForm [data-pick-name][aria-expanded="true"] .ico { transform: rotate(180deg); }
+#counterForm .counter-label .text-action { padding-inline: 0; white-space: nowrap; }
+#counterForm .counter-identity .field { margin: 0; }
+#counterForm .counter-identity input { min-height: 56px; }
+#counterForm #counterContacts { margin-bottom: 10px; }
+#counterForm .counter-selected strong { min-width: 0; overflow-wrap: anywhere; font-size: 20px; }
+#counterForm .counter-selected [data-other] { padding-inline: 0; }
+#dialog #counterForm .counter-schedule { flex-wrap: nowrap; justify-content: flex-start; }
+#counterForm .counter-schedule .use-last-sheet {
+  margin-left: auto; padding: 4px 8px; white-space: normal; color: #155a70;
+}
+#dialog #counterForm .counter-footer {
+  position: static; border-top: 1px solid var(--line); padding: 10px 0 0;
+}
+#counterForm [data-sheet-message]:not(:empty) { position: static; }
+#dialog #counterForm .counter-bottom .btn.primary {
+  min-height: 56px; min-width: 48%; padding-inline: 12px;
+  gap: 10px; background: #168545; border-color: #168545;
+  color: #fff; font-size: 17px; font-weight: 750; white-space: nowrap;
+}
+#dialog #counterForm .counter-bottom .btn.primary:active { background: #106a36; }
+@media (max-width: 430px) {
+  #dialog #counterForm { gap: 8px; padding-block: 10px; }
+  #counterForm .counter-choices { grid-template-columns: repeat(2, minmax(0, 1fr)) 44px; gap: 6px; }
+  #counterForm .counter-choices .btn { font-size: 14px; padding-inline: 3px; }
+  #counterForm .counter-label { font-size: 14px; }
+  #counterForm [data-clear-name] span { display: none; }
+  #dialog #counterForm .counter-bottom .btn.primary { gap: 6px; padding-inline: 8px; font-size: 16px; }
+  #counterForm .counter-bottom .ico { width: 20px; height: 20px; }
+}
 #sheetCatalog .counter-footer {
   position: sticky; bottom: 0; z-index: 1; margin-top: 12px;
   padding-block: 8px; background: var(--surface); border-top: 1px solid var(--line);

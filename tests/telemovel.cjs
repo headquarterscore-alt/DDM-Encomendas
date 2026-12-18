@@ -24,6 +24,53 @@ async function checkLayout(page, surface) {
  assert.deepEqual(layout.outside, [], surface + ': controlos fora do ecrã');
 }
 
+async function checkCounterSheet(page) {
+ const form = page.locator('#counterForm');
+ const button = name => form.getByRole('button',{name,exact:true});
+ await checkLayout(page,'Post its '+page.viewportSize().width);
+ assert.doesNotMatch(await page.locator('#dialog').innerText(),/Peixe-Marisco|Folha de balcão|Mar Azul/i);
+ assert.equal(await button('Cliente').getAttribute('aria-pressed'),'true');
+ assert.equal(await button('Restaurante').getAttribute('aria-pressed'),'false');
+ const [client,restaurant,close,label,keyboard,name,order] = await Promise.all([
+  button('Cliente'),button('Restaurante'),button('Fechar'),form.locator('.counter-label'),button('Usar teclado'),
+  form.locator('#counterNamePad'),form.locator('#counterOrderPad')
+ ].map(control=>control.boundingBox()));
+ const sameRow = (a,b) => Math.abs(a.y+a.height/2-b.y-b.height/2)<=2 && a.x+a.width<=b.x+1;
+ assert.ok(sameRow(client,restaurant) && sameRow(restaurant,close),'Cliente, Restaurante e X na mesma linha');
+ assert.ok(client.height>=56 && client.height===restaurant.height && Math.abs(client.width-restaurant.width)<=1);
+ assert.ok(close.width>=44 && close.height>=44,'Área de toque do X');
+ assert.match(await form.locator('.counter-label').innerText(),/Nome do cliente/);
+ assert.ok(Math.abs(label.y+label.height/2-keyboard.y-keyboard.height/2)<=2,'Nome e teclado na mesma linha');
+ assert.ok(Math.abs(keyboard.x+keyboard.width-name.x-name.width)<=3,'Teclado alinhado à direita');
+ assert.ok(order.height>name.height,'O pedido tem mais espaço de escrita do que o nome');
+ const rows = [client,label,name,order];
+ for(let i=1;i<rows.length;i++)assert.ok(rows[i-1].y+rows[i-1].height<=rows[i].y+1,'Ordem vertical sem sobreposição, linha '+(i+1));
+
+ const x = await button('Fechar').evaluate(el=>{
+  const style=getComputedStyle(el);
+  const icon=getComputedStyle(el.querySelector('svg'));
+  return {color:icon.stroke==='none'?icon.color:icon.stroke,background:style.backgroundColor,border:style.borderTopWidth};
+ });
+ const [r,g,b] = x.color.match(/\d+/g).map(Number);
+ assert.ok(r>g && r>b && x.background==='rgba(0, 0, 0, 0)' && x.border==='0px','X vermelho sem fundo ou contorno');
+ // On short screens the lower controls can be reached by scrolling.
+ const dialog = page.locator('#dialog');
+ await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+ const primary = button('Continuar');
+ const [paper,day,time,catalog,submit] = await Promise.all([
+  form.locator('#counterOrderPad'),form.locator('#sheetDay'),form.locator('#sheetTime'),button('Usar catálogo'),primary
+ ].map(control=>control.boundingBox()));
+ assert.ok(sameRow(day,time) && Math.abs(day.x-paper.x)<=3,'Dia e hora à esquerda');
+ assert.ok(day.y>=paper.y+paper.height-1 && day.y+day.height<=submit.y+1,'Horário entre a folha e o rodapé');
+ assert.ok(sameRow(catalog,submit) && submit.height>=56,'Rodapé com duas ações acessíveis');
+ assert.ok(day.y>=0 && submit.y+submit.height<=page.viewportSize().height+1,'Horário e rodapé acessíveis');
+ const [red,green,blue] = await primary.evaluate(el=>getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number));
+ assert.ok(green>red && green>blue,'Continuar a verde');
+ assert.ok(await primary.evaluate(el=>getComputedStyle(el).color==='rgb(255, 255, 255)' && Number(getComputedStyle(el).fontWeight)>=700));
+ assert.equal(await primary.locator('svg').count(),2,'Dois ícones vetoriais no botão Continuar');
+ await dialog.evaluate(el=>el.scrollTop=0);
+}
+
 module.exports = async function testPhone(browser, url, base, fixture) {
  const context = await browser.newContext({
   viewport: {width:320,height:568}, isMobile:true, hasTouch:true, serviceWorkers:'block'
@@ -133,7 +180,14 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   assert.equal(await button('Todos os dias').getAttribute('aria-pressed'),'true');
   await button('Hoje').tap();
   await ticket.waitFor();
+  await p.setViewportSize({width:390,height:844});
   await button('Nova encomenda').tap();
+  await checkCounterSheet(p);
+  await close();
+  await dialog.waitFor({state:'hidden'});
+  await p.setViewportSize({width:320,height:568});
+  await button('Nova encomenda').tap();
+  await checkCounterSheet(p);
   const namePad = p.locator('#counterNamePad canvas');
   assert.ok((await namePad.boundingBox()).height >= 56,'Área de escrita do nome no telemóvel');
   await namePad.tap({position:{x:22,y:22}});
