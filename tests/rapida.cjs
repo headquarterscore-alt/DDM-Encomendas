@@ -82,36 +82,47 @@ module.exports=async function testQuick(browser,url,base){
   await p.getByLabel('Número de peixes').fill('4');
   await click('À peça');
   assert.equal(await p.getByLabel('Número de peixes').inputValue(),'4','tocar na unidade ativa mantém os quatro robalos');
-  await p.getByLabel('Peso aproximado por peixe (kg)').fill('1');
-  const fillets=button('Filetes'),oven=button('Para forno');
+  const fillets=button('Filete'),sea=button('Mar'),farm=button('Viveiro');
   const cut=p.locator('[data-qf="i.cut"]'),note=p.locator('[data-qf="i.note"]');
   const cutDetails=p.locator('details').filter({has:cut}).locator('summary');
-  await oven.click();await fillets.click();
+  assert.equal(await button('Para forno').count(),0);
+  assert.equal(await button('Filetes').count(),0);
+  assert.equal(await sea.getAttribute('aria-pressed'),'false');
+  assert.equal(await farm.getAttribute('aria-pressed'),'false');
+  await sea.click();await fillets.click();
+  assert.equal(await cut.inputValue(),'Em filetes');
+  assert.equal(await sea.getAttribute('aria-pressed'),'true');
+  await farm.click();
+  assert.equal(await sea.getAttribute('aria-pressed'),'false');
+  assert.equal(await farm.getAttribute('aria-pressed'),'true');
   assert.equal(await cut.inputValue(),'Em filetes');
   await cutDetails.click();
   await cut.selectOption('Em postas');
   await note.fill('Embalar em separado');
   assert.equal(await fillets.getAttribute('aria-pressed'),'false');
-  assert.equal(await oven.getAttribute('aria-pressed'),'true');
+  assert.equal(await button('Em postas').getAttribute('aria-pressed'),'true');
+  assert.equal(await farm.getAttribute('aria-pressed'),'true');
   // Um artigo ainda em edição também tem de sobreviver ao reload.
   await p.reload();await plus.click();await click('Usar catálogo');
   assert.equal(await p.getByLabel('Número de peixes').inputValue(),'4');
   assert.equal(await cut.inputValue(),'Em postas');
-  assert.equal(await oven.getAttribute('aria-pressed'),'true');
+  assert.equal(await farm.getAttribute('aria-pressed'),'true');
   assert.equal(await note.inputValue(),'Embalar em separado');
   await click('Adicionar à encomenda');
   await families.waitFor();
   await noProduct();
   await click('Editar');
   await fillets.click();
-  await oven.click();
-  assert.equal(await oven.getAttribute('aria-pressed'),'false');
+  await farm.click();
+  assert.equal(await farm.getAttribute('aria-pressed'),'false');
+  assert.equal(await sea.getAttribute('aria-pressed'),'false');
   assert.equal(await fillets.getAttribute('aria-pressed'),'true');
-  await oven.click();await click('Guardar artigo');
+  await sea.click();await click('Guardar artigo');
   await family('Marisco Fresco').click();
   await noProduct();
   await click('Gamba da costa');
-  assert.equal(await fillets.count(),0);assert.equal(await oven.count(),0);
+  assert.equal(await fillets.count(),0);
+  assert.equal(await sea.count(),0);assert.equal(await farm.count(),0);
   await p.getByLabel('Quantidade (kg)').fill('2');
   await click('Continuar');
   assert.match(await dialog.locator('#sheetCatalog').innerText(),/TESTE RAPIDA/);
@@ -154,7 +165,8 @@ module.exports=async function testQuick(browser,url,base){
   assert.equal(first.items[0].product,'Robalo');assert.equal(first.items[0].quantity,4);
   assert.equal(first.items[0].unit,'kg');assert.match(first.items[0].notes,/4 peças.*1 kg por peça/);
   assert.equal(first.items[0].cut,'em filetes');
-  assert.ok(first.items[0].notes.split('\n').includes('Para forno'));
+  assert.ok(first.items[0].notes.split('\n').includes('Origem: Mar'));
+  assert.doesNotMatch(first.items[0].notes,/Para forno|Viveiro/);
   assert.ok(first.items[0].notes.split('\n').includes('Embalar em separado'));
   assert.equal(first.items[1].product,'Gamba da costa');assert.equal(first.items[1].quantity,2);
   assert.equal(first.items[1].cut,null);assert.equal(first.items[1].notes,'');
@@ -170,11 +182,11 @@ module.exports=async function testQuick(browser,url,base){
   await fishLine.waitFor();
   const fishText=await fishLine.innerText(),prawnText=await prawnLine.innerText();
   assert.match(fishText,/4 peças/);
-  for(const instruction of ['1 kg por peça','filetes','Para forno','Embalar em separado']){
+  for(const instruction of ['1 kg por peça','filetes','\\bMar\\b','Embalar em separado']){
    assert.equal(fishText.match(new RegExp(instruction,'gi'))?.length,1,instruction);
   }
   assert.match(prawnText,/2\s*kg/);
-  assert.doesNotMatch(prawnText,/peças|por peça|filetes|para forno|embalar/i);
+  assert.doesNotMatch(prawnText,/peças|por peça|filetes|para forno|embalar|\bMar\b|Viveiro/i);
 
   // Segunda encomenda, de entrega, com telemóvel estrangeiro e uma barca.
   await plus.click();await click('Usar catálogo');
@@ -365,7 +377,7 @@ async function testDraftCorrections(page,url,today,submitted){
  await page.getByLabel('Hora de levantamento').fill('18:30');
  await catalog();
  await click('Peixe Fresco');await click('Robalo');await click('Ao quilo');
- const weight=page.getByLabel('Quantidade (kg)');
+ const weight=page.getByLabel('Quantidade (kg)',{exact:true});
  await weight.fill('3.5');await click('Ao quilo');
  assert.equal(await weight.inputValue(),'3.5','tocar na unidade ativa mantém o peso');
  await click('Continuar');
@@ -436,9 +448,9 @@ async function testRepeat(p,url,rows,submitted,sheetId){
  await button('Repetir Robalo').click();
  const count=p.getByLabel('Número de peixes');
  assert.equal(await count.inputValue(),'4');
- assert.equal(await p.getByLabel('Peso aproximado por peixe (kg)').inputValue(),'1');
- assert.equal(await button('Filetes').getAttribute('aria-pressed'),'true');
- assert.equal(await button('Para forno').getAttribute('aria-pressed'),'true');
+ assert.equal(await p.getByLabel('Peso aproximado por peixe (kg)',{exact:true}).inputValue(),'1');
+ assert.equal(await button('Filete').getAttribute('aria-pressed'),'true');
+ assert.equal(await button('Mar').getAttribute('aria-pressed'),'true');
  await count.fill('5');
 
  // Uma segunda escolha no histórico deve respeitar o artigo já em edição, mesmo após reabrir.
@@ -472,7 +484,7 @@ async function testRepeat(p,url,rows,submitted,sheetId){
  assert.equal(item.unit,'kg');
  assert.equal(item.quantity,6);
  assert.equal(item.cut,'em filetes');
- assert.deepEqual(item.notes.split('\n'),['6 peças · cerca de 1 kg por peça','Para forno','Embalar em separado']);
+ assert.deepEqual(item.notes.split('\n'),['6 peças · cerca de 1 kg por peça','Origem: Mar','Embalar em separado']);
  assert.deepEqual(original,originalSnapshot);
  await button('Concluir').click();
 
@@ -497,7 +509,8 @@ async function testRepeat(p,url,rows,submitted,sheetId){
  await button('Repetir Gamba da costa').click();
  await button('Substituir e repetir').click();
  assert.equal(await p.getByLabel('Quantidade (kg)').inputValue(),'2');
- assert.equal(await button('Filetes').count(),0);
+ assert.equal(await button('Filete').count(),0);
+ assert.equal(await button('Mar').count(),0);
  await button('Fechar').click();
  console.log('PASS: repetir um artigo no histórico, retomar ou substituir rascunhos, criar seis robalos para outro dia e manter a encomenda de quatro');
 }
@@ -538,7 +551,7 @@ async function testRepeatOrder(page,url,rows,submitted){
  await button('Substituir e repetir').click();
  const summary=page.locator('#qOrderForm .summary');
  const summaryText=await summary.innerText();
- for(const part of ['Robalo','4 peças','0,75 kg','Gamba da costa','2 kg'])assert.ok(summaryText.includes(part),part);
+ for(const part of ['Robalo','4 peças','0,75 kg','Para forno','Gamba da costa','2 kg'])assert.ok(summaryText.includes(part),part);
  assert.equal(await page.getByLabel('Notas de preparação (opcional)').inputValue(),source.notes);
  await button('Editar artigos').click();
  const items=page.locator('.cart-row');

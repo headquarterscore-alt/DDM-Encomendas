@@ -11,7 +11,7 @@ export function encodeNameDrawing(png) {
  return namePrefix + png.slice(pngPrefix.length);
 }
 
-export function openPad(host, drawing, onChange, {undo=false,extend=false,minDisplayHeight=0,onLimit=()=>{},history={},clearName}={}) {
+export function openPad(host, drawing, onChange, {undo=false,extend=false,minDisplayHeight=0,onLimit=()=>{},history={},clearName,maxLength=extend?450000:Infinity}={}) {
  const canvas = host.querySelector("canvas");
  const clear = host.querySelector("button");
  const context = canvas.getContext("2d");
@@ -159,9 +159,10 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   activeStroke=null;
   clear.disabled=false;
   const png=undo?picture():canvas.toDataURL("image/png");
-  if(extend&&png.length>450000){
+  if(undo&&png.length>maxLength){
    strokes.pop();replay();clear.disabled=!strokes.length;
-   onLimit("A folha atingiu o limite. O último traço foi desfeito. Pode guardar o pedido.");
+   if(clearName)clearName.disabled=!history.png;
+   onLimit("O desenho atingiu o limite. O último traço foi desfeito. Pode guardar o pedido.");
    return;
   }
   save(png);

@@ -163,8 +163,8 @@ async function submitMixed(page, name) {
   await tap('Peixe Fresco');
   await tap('Robalo');
   await page.getByLabel('Número de peixes').fill('4');
-  await page.getByLabel('Peso aproximado por peixe (kg)').fill('1');
-  await tap('Filetes');
+  await tap('Filete');
+  await tap('Mar');
   await tap('Adicionar à encomenda');
   await page.locator('[data-qcategory="0"]').tap();
   await page.locator('[data-qproduct="bm"]').tap();
@@ -196,9 +196,10 @@ async function received(page, number, name) {
   const text = await ticket.locator('.ticket-products').innerText();
   if (await ticket.evaluate(el => el.classList.contains('barcas-ticket'))) {
     assert.match(text, /120 €[\s\S]*Barca média[\s\S]*6 pessoas/);
-    assert.doesNotMatch(text, /Robalo/);
+    assert.doesNotMatch(text, /Robalo|\bMar\b|Em filetes/);
   } else {
     assert.match(text, /Robalo[\s\S]*4 peças[\s\S]*1 kg por peça[\s\S]*Em filetes/);
+    assert.ok(await ticket.locator('.ticket-products').getByText('Mar',{exact:true}).isVisible());
     assert.doesNotMatch(text, /Barca média/);
   }
   return at;

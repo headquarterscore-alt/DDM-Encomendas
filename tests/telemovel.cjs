@@ -249,7 +249,7 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   const quantity = p.getByLabel('Número de peixes');
   await quantity.fill('4');
   assert.ok(await quantity.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),'Tamanho do campo numérico no telemóvel');
-  for(const label of ['Filetes','Para forno']){
+  for(const label of ['Filete','Viveiro']){
    const chip=button(label);
    const rect=await chip.boundingBox();
    assert.ok(rect && rect.height>=56 && rect.x>=0 && rect.x+rect.width<=p.viewportSize().width,label);
@@ -259,7 +259,7 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   await checkLayout(p,'Atalhos de preparação do peixe');
   await switchBackAndResume();
   assert.equal(await quantity.inputValue(),'4');
-  for(const label of ['Filetes','Para forno'])assert.equal(await button(label).getAttribute('aria-pressed'),'true');
+  for(const label of ['Filete','Viveiro'])assert.equal(await button(label).getAttribute('aria-pressed'),'true');
   await button('Continuar').tap();
   const namePreview = dialog.locator('#sheetCatalog img.name-drawing:visible').first();
   assert.equal(await namePreview.getAttribute('src'),writtenName);

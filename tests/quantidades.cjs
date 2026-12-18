@@ -39,19 +39,23 @@ module.exports = async function testQuantities(browser,url,base){
    assert.ok(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
    await choose('qty',4);
    await choose('qty',4);
-   await choose('weight',0.5);
+   const band=value=>page.locator('[data-band="'+value+'"]');
+   await band('0,5').tap();
    await page.reload();
    await tap('Nova encomenda');
    await tap('Usar catálogo');
    await check('qty',4);
-   await check('weight',0.5);
+   assert.equal(await band('0,5').getAttribute('aria-pressed'),'true');
 
-   await input('weight').tap();
-   await page.keyboard.type('0.85');
+   await band('Outro').tap();
+   const range=page.getByRole('slider');
+   await range.press('ArrowRight');
+   assert.equal(await input('weight').inputValue(),'0.6');
+   await input('weight').fill('0.85');
    assert.equal(await input('weight').inputValue(),'0.85');
-   assert.equal(await selected('weight').count(),0,'Peso manual sem atalho selecionado');
+   assert.equal(await band('Outro').getAttribute('aria-pressed'),'true');
    await check('qty',4);
-   await choose('weight',1);
+   await input('weight').fill('1');
    await tap('Adicionar à encomenda');
    await tap('Marisco Fresco');
    await tap('Gamba da costa');
@@ -67,10 +71,24 @@ module.exports = async function testQuantities(browser,url,base){
    await tap('Editar artigos');
    await page.locator('[data-qedit="0"]').tap();
    await check('qty',4);
-   await check('weight',1);
+   assert.equal(await input('weight').inputValue(),'1');
    await tap('Ao quilo');
    assert.equal(await input('weight').count(),0);
-   await choose('qty',0.5);
+   assert.equal(await range.getAttribute('step'),'0.1');
+   await range.press('ArrowUp');
+   assert.equal(await input('qty').inputValue(),'1.1');
+   const increments=page.locator('[data-weight-step]:visible');
+   assert.equal(await increments.count(),viewport.width>690?6:0);
+   if(viewport.width>690){
+    for(const delta of [0.5,1,2,-0.5,-1,-2]){
+     const before=Number(await input('qty').inputValue());
+     await page.locator('[data-weight-step="'+delta+'"]').tap();
+     assert.equal(await input('qty').inputValue(),String(Math.round((before+delta)*10)/10));
+    }
+   }
+   await range.press('Home');
+   for(let i=0;i<4;i++)await range.press('ArrowRight');
+   assert.equal(await input('qty').inputValue(),'0.5');
    await tap('Guardar artigo');
    await tap('Marisco Cozido');
    await tap('Sapateira cozida');

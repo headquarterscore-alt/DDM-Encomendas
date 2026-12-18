@@ -89,8 +89,8 @@ module.exports = async function testOffline(browser,url,base) {
   await click('Continuar');
   await click('Peixe Fresco');await click('Robalo');
   await page.getByLabel('Número de peixes').fill('4');
-  await page.getByLabel('Peso aproximado por peixe (kg)').fill('1');
-  await click('Para forno');
+  await click('Em postas');
+  await click('Viveiro');
   await click('Continuar');
   await page.locator('#dialog').getByText('Robalos do balcão',{exact:true}).waitFor();
   await page.getByLabel('Hora pretendida').fill('18:00');
@@ -148,7 +148,8 @@ module.exports = async function testOffline(browser,url,base) {
   assert.equal(await counter.locator('.counter-ink').getAttribute('src'),sheet.counter_sheet);
   const fish=page.locator('.bancada-ticket').filter({hasText:'Robalos do balcão'});
   assert.match(await fish.locator('.ticket-products').innerText(),/Robalo[\s\S]*4 peças[\s\S]*1 kg por peça/);
-  assert.ok(await fish.getByText('Para forno',{exact:true}).isVisible());
+  assert.match(await fish.locator('.ticket-products').innerText(),/Em postas/);
+  assert.ok(await fish.getByText('Viveiro',{exact:true}).isVisible());
   assert.equal([...saved.values()].find(row=>row.customer_name==='Robalos do balcão').customer_type,'particular');
   await page.locator('#pendingOrders').waitFor({state:'hidden',timeout:30000});
   assert.equal(saved.size,3);
