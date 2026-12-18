@@ -11,6 +11,8 @@ async function checkSheet(page, minWidth) {
   dialog, form.locator('#counterNamePad canvas'), form.locator('#counterOrderPad canvas')
  ].map(el=>el.boundingBox()));
  assert.ok(box.width>=width*minWidth, size+' · largura da folha');
+ const nameHeight=width>=1200 && height>=640?104:78;
+ assert.ok(name.height>=nameHeight && name.height<nameHeight+3, size+' · altura do campo manuscrito do nome');
  assert.ok(paper.width>=box.width*0.9 && paper.height>name.height*1.5, size+' · área útil do pedido');
  assert.ok(box.height>height-40,size+' · aproveitar a altura disponível');
  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1), size+' · sem deslocação horizontal');
@@ -63,7 +65,7 @@ module.exports = async function testLargeSheet(browser,url,base) {
    await button('Nova encomenda').tap();
    await checkSheet(page,minWidth);
   }
-  for(const size of [[1920,1080,0.65],[1024,768],[768,1024]]){
+  for(const size of [[1920,1080,0.65],[1280,720],[1024,768],[768,1024]]){
    await openSheet(...size);
    await button('Fechar').tap();
   }

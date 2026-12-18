@@ -155,8 +155,9 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">${icon("banknote",22)}Continuar${icon("banknote",22)}</button></div></div></form>`;
   updateRecents();
   const namePad=panel.querySelector('#counterNamePad');
+  const nameHeight=()=>matchMedia("(min-width: 1200px) and (min-height: 640px)").matches?104:78;
   const fitName=namePad&&openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persistName();},
-   {undo:true,minDisplayHeight:78,clearName:panel.querySelector("#counterForm [data-clear-name]")});
+   {undo:true,minDisplayHeight:nameHeight(),clearName:panel.querySelector("#counterForm [data-clear-name]")});
   const paper=panel.querySelector('#counterOrderPad');
   const form=panel.querySelector('#counterForm');
   const reuse=form.querySelector("[data-use-last]"),remove=form.querySelector("[data-remove-copy]");
@@ -214,7 +215,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    updateCopyActions();persist();
   },{undo:true,extend:true,minDisplayHeight:paperHeight(),onLimit:message,history});
   sheetLayouts.set(form,()=>{
-   fitName?.(78);
+   fitName?.(nameHeight());
    fitOrder(paperHeight());
   });
   form.oninput=e=>{
