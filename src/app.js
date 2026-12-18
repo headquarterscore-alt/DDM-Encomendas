@@ -1255,6 +1255,23 @@ function qPicker(){
   <div class="catalog-products" role="group" aria-label="Produtos">${products.map(p=>
    `<button type="button" class="btn" data-qproduct="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>`;
 }
+function qAmount(label,key,presets,whole=false){
+ const value=qEntry[key],step=whole?1:0.01;
+ return `<fieldset class="q-amount"><legend>${esc(label)}</legend>
+  <div class="amount-row">${presets.map(n=>`<button type="button" data-qamount="i.${key}" value="${n}" aria-pressed="${Number(value)===n}">${fmtQty(n)}</button>`).join("")}
+   <div class="amount-custom">
+    <input type="number" inputmode="${whole?"numeric":"decimal"}" aria-label="${esc(label)}" placeholder="Outro" data-qf="i.${key}" value="${esc(value)}"
+     min="${step}" max="${key==="weight"?100:9999}" step="${step}" required>
+    <span aria-hidden="true">Outro</span>
+   </div>
+  </div></fieldset>`;
+}
+function qAmounts(p){
+ if(qEntry.measure==="pieces")return qAmount("Número de peixes","qty",[1,2,3,4],true)
+  +qAmount("Peso aproximado por peixe (kg)","weight",[0.5,1,1.5,2]);
+ const whole=p.unit==="un.";
+ return qAmount("Quantidade ("+p.unit+")","qty",whole?[1,2,3,4]:[0.5,1,2,3],whole);
+}
 function qEditor(continueButton){
  if(!qEntry)return qPicker();
  const p=product(qEntry.product);
@@ -1263,10 +1280,12 @@ function qEditor(continueButton){
  const cut=p.cat===1?`<label class="field"><span>Preparação</span><select data-qf="i.cut">${opts(cutOptions,qEntry.cut)}</select></label>`:"";
  const instructions=qinput("Instruções do artigo (opcional)","i.note",qEntry.note,'maxlength="200" placeholder="Ex. embalar em separado"');
  return `<div class="editor">
- <button class="catalog-parent" type="button" data-qact="products" title="Trocar artigo">${icon("right")}${esc(qEntry.name||p.name)}</button>
- ${p.cat!==0?`<details class="quiz-section"><summary>Alterar nome do produto</summary>${qinput("Produto","i.name",qEntry.name,'required maxlength="100"')}</details>`:""}
- ${p.cat===0?`<p class="boat-price">${icon("boat",16)} ${esc(p.size)} · Referência de ${p.budget} € em marisco por barca</p><div class="form-grid three">${qinput("N.º de barcas","i.qty",qEntry.qty,'type="number" min="1" max="9999" step="1" required')}${qinput("Pessoas por barca","i.people",qEntry.people,'type="number" min="1" max="300" step="1" required')}${qinput("Marisco por barca (€)","i.budget",qEntry.budget,`type="number" min="${boatBudgets[p.id][0]}" max="${boatBudgets[p.id][1]}" step="0.01" required`)}</div><label class="field"><span>Tipo de serviço</span><select data-qf="i.use">${opts(["Refeição","Petisco"].map(x=>[x,x]),qEntry.use)}</select></label>`:
- `${p.cat===1?`<div class="quiz-options" role="group" aria-label="Forma de encomendar"><button type="button" data-qmeasure="weight" aria-pressed="${qEntry.measure!=="pieces"}">Ao quilo</button><button type="button" data-qmeasure="pieces" aria-pressed="${qEntry.measure==="pieces"}">À peça</button></div>`:""}<div class="form-grid">${qinput(qEntry.measure==="pieces"?"Número de peixes":"Quantidade ("+p.unit+")","i.qty",qEntry.qty,`type="number" min="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" max="9999" step="${qEntry.measure==="pieces"||p.unit==="un."?1:"0.01"}" required`)}${qEntry.measure==="pieces"?qinput("Peso aproximado por peixe (kg)","i.weight",qEntry.weight,'type="number" min="0.01" max="100" step="0.01" required'):""}</div>`}
+ <div class="q-product-head">
+  <button class="catalog-parent" type="button" data-qact="products" title="Trocar artigo">${icon("right")}${esc(qEntry.name||p.name)}</button>
+  ${p.cat!==0?`<details><summary aria-label="Alterar nome do produto">${icon("pencil",18)} Alterar nome</summary>${qinput("Produto","i.name",qEntry.name,'required maxlength="100"')}</details>`:""}
+ </div>
+ ${p.cat===0?`<p class="boat-price">${icon("boat",16)} ${esc(p.size)} · Referência de ${p.budget} € em marisco por barca</p>${qAmount("N.º de barcas","qty",[1,2,3,4],true)}<div class="form-grid">${qinput("Pessoas por barca","i.people",qEntry.people,'type="number" min="1" max="300" step="1" required')}${qinput("Marisco por barca (€)","i.budget",qEntry.budget,`type="number" min="${boatBudgets[p.id][0]}" max="${boatBudgets[p.id][1]}" step="0.01" required`)}</div><label class="field"><span>Tipo de serviço</span><select data-qf="i.use">${opts(["Refeição","Petisco"].map(x=>[x,x]),qEntry.use)}</select></label>`:
+ `${p.cat===1?`<div class="quiz-options" role="group" aria-label="Forma de encomendar"><button type="button" data-qmeasure="weight" aria-pressed="${qEntry.measure!=="pieces"}">Ao quilo</button><button type="button" data-qmeasure="pieces" aria-pressed="${qEntry.measure==="pieces"}">À peça</button></div>`:""}${qAmounts(p)}`}
  ${p.cat===1?`<div class="quick-prep" role="group" aria-label="Preparação do artigo">
  <button type="button" data-qprep="fillet" aria-pressed="${qEntry.cut==="Em filetes"}">${icon("fillet",21)} Filetes</button>
  <button type="button" data-qprep="oven" aria-pressed="${qEntry.oven===true}">${icon("oven",21)} Para forno</button></div>`:""}
@@ -1359,6 +1378,10 @@ document.addEventListener("input",e=>{
   const [who,k]=t.dataset.qf.split(".");
   quick.touched=true;
   (who==="i"?qEntry:quick)[k]=t.type==="checkbox"?t.checked:t.value;
+  const amounts=t.closest(".amount-row");
+  if(amounts)for(const option of amounts.querySelectorAll("[data-qamount]")){
+   option.setAttribute("aria-pressed",Number(option.value)===t.valueAsNumber);
+  }
   if(who==="o"&&(k==="day"||k==="time"))counter.updateSchedule(quick,k);
   persistQuick();return;
  }
@@ -1439,6 +1462,11 @@ document.addEventListener("submit",e=>{
 });
 document.addEventListener("click",async e=>{
  dismissQueueFilters(e);
+ // A tap on "Outro" should replace the preset, not append a digit to it.
+ if(e.target.matches(".amount-custom input")&&e.target.closest(".amount-row").querySelector('[aria-pressed="true"]')){
+  e.target.select();
+  return;
+ }
  const picker=e.target.closest("#quizForm .field,#qOrderForm .field,#counterForm .counter-schedule .field,.sms-schedule label")?.querySelector('input[type="date"],input[type="time"]');
  if(picker?.showPicker){try{picker.focus();picker.showPicker();e.preventDefault();return;}catch{/* Preferência nativa do navegador. */}}
  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(!busy&&!counter.isSaving())dialog.close();}return;}
@@ -1510,6 +1538,12 @@ document.addEventListener("click",async e=>{
  if(b.dataset.task){await mutate(findOrder(detailId),b.dataset.task,{station:b.dataset.s||station});return;}
  if(quick&&b.closest("#dialog")&&busy)return;
  if(quick&&b.closest("#qItemForm"))quick.touched=true;
+ if(quick&&b.dataset.qamount){
+  const input=b.closest(".amount-row").querySelector("input");
+  input.value=b.value;
+  input.dispatchEvent(new Event("input",{bubbles:true}));
+  return;
+ }
  if(quick&&b.dataset.qcategory!==undefined){
   quick.family=Number(b.dataset.qcategory);qEntry=null;drawQuick();dialog.scrollTop=0;return;
  }
