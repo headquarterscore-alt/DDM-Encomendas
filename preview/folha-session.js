@@ -1,4 +1,4 @@
-import {acceptSample,orderDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openCounterDemo,openDaysDemo,openPreparationDemo,openReportDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
+import {acceptSample,orderDemo,connectionKey,editPreview,isCut,mixedSample,offlineTrashDemo,openCounterDemo,openDaysDemo,openPreparationDemo,openReportDemo,openScreenDemo,samples,storageKey,testingConnection,trashDemo} from './folha-store.js';
 import {putPending} from '../src/outbox.js';
 import {smsUserId,smsDemo,openSmsDemo,addPreviewSms} from './sms-store.js';
 
@@ -179,6 +179,7 @@ export function teamAuth(_base,_publicKey,onChange){
  if(smsDemo)Promise.resolve(editPreview(openSmsDemo)).then(start);
  else if(offlineTrashDemo)Promise.resolve(editPreview(openOfflineTrashDemo)).then(start);
  else if(trashDemo)Promise.resolve(editPreview(openTrashDemo)).then(start);
+ else if(orderDemo==="ecra")Promise.resolve(editPreview(()=>openScreenDemo(dayInLisbon()))).then(start);
  else if(orderDemo==="dias")Promise.resolve(editPreview(()=>openDaysDemo(dayInLisbon()))).then(start);
  else if(orderDemo==="folha"&&new URLSearchParams(location.search).get("ler")==="1")Promise.resolve(editPreview(openReadingDemo)).then(start);
  else if(orderDemo==="folha")Promise.resolve(editPreview(()=>openCounterDemo(dayInLisbon()))).then(start);

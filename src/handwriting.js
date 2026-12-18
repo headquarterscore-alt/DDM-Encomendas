@@ -15,21 +15,25 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
  const canvas = host.querySelector("canvas");
  const clear = host.querySelector("button");
  const context = canvas.getContext("2d");
- const brushRadius = 2.5;
  let activePointer = null;
  // A sheet may be redrawn after changing the customer. Keep its original image
  // separate from the strokes that are still undoable in this session.
  if(!history.strokes||history.png!==drawing){
-  Object.assign(history,{drawingBase:drawing,png:drawing,strokes:[],height:0});
+  Object.assign(history,{drawingBase:drawing,png:drawing,strokes:[],height:0,radius:null});
  }
+ // Limit magnification on wide sheets. Keep the same line weight when replaying strokes.
+ const scale=minDisplayHeight?canvas.getBoundingClientRect().width/canvas.width:1;
+ history.radius??=Math.max(1.5,2.5/Math.max(1,scale));
+ const brushRadius=history.radius;
  const strokes=history.strokes;
  const maxHeight=3840;
  // Set the bitmap height as well as its displayed height, so names keep their proportions.
- const displayedWidth=canvas.getBoundingClientRect().width;
- if(minDisplayHeight&&displayedWidth>0){
-  const requiredHeight=Math.ceil(minDisplayHeight*canvas.width/displayedWidth);
-  canvas.height=Math.min(maxHeight,Math.max(canvas.height,requiredHeight));
+ const baseHeight=canvas.height;
+ function bitmapHeight(height){
+  const width=canvas.getBoundingClientRect().width;
+  return width?Math.max(baseHeight,Math.ceil(height*canvas.width/width)):baseHeight;
  }
+ if(minDisplayHeight)canvas.height=Math.min(maxHeight,bitmapHeight(minDisplayHeight));
  if(extend&&history.height>canvas.height)canvas.height=history.height;
  const initialHeight=canvas.height;
  let background=null, backgroundHeight=0, inkBottom=0;
@@ -171,4 +175,14 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   }
  }
  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = finish;
+ // Resize the blank space only. The bitmap width and all stroke coordinates stay fixed.
+ return function fitPaper(height){
+  if(activePointer!==null||loading)return;
+  const written=Math.max(backgroundHeight,Math.ceil(inkBottom));
+  const next=Math.min(maxHeight,Math.max(bitmapHeight(height),written+(extend&&written?80:0)));
+  if(next===canvas.height)return;
+  canvas.height=next;
+  history.height=next;
+  brush();replay();
+ };
 }

@@ -16,6 +16,7 @@
   background: transparent; border: 0; box-shadow: none;
 }
 #counterForm .counter-close .ico { stroke-width: 2.4; }
+#dialog .counter-pad .pad-undo { padding: 0; justify-content: center; }
 #counterForm .counter-label { gap: 6px; flex-wrap: nowrap; }
 #counterForm [data-pick-name] {
   display: inline-flex; align-items: center; gap: 2px;
@@ -44,6 +45,19 @@
   color: #fff; font-size: 17px; font-weight: 750; white-space: nowrap;
 }
 #dialog #counterForm .counter-bottom .btn.primary:active { background: #106a36; }
+@media (min-width: 691px) and (min-height: 521px) {
+  #dialog[open]:has(#counterForm:not([hidden])) {
+    width: 92vw;
+    max-width: 1560px;
+    max-height: calc(100dvh - 24px);
+  }
+  #counterForm .text-action, #counterForm [data-pick-name] {
+    min-width: 56px;
+    min-height: 56px;
+  }
+  #counterForm .counter-schedule .field { min-width: 100px; }
+  #counterForm .counter-label { gap: 24px; }
+}
 @media (max-width: 430px) {
   #dialog #counterForm { gap: 8px; padding-block: 10px; }
   #counterForm .counter-choices { grid-template-columns: repeat(2, minmax(0, 1fr)) 44px; gap: 6px; }

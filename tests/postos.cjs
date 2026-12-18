@@ -247,6 +247,8 @@ async function until(fn,message){for(let i=0;i<100;i++){if(await fn())return;awa
    await p.getByRole('button',{name:'Fechar',exact:true}).click();await p.getByRole('button',{name:'Prontas',exact:true}).click();
    await p.locator('.table-row[data-detail]').waitFor();
   }
+  if(!live)await require("./fila-grande.cjs")(browser,url,base);
+  if(!live)await require("./folha-grande.cjs")(browser,url,base);
   if(!live)await require("./questionario.cjs")(browser,url,base);
   if(!live)await require("./rapida.cjs")(browser,url,base);
   if(!live)await require("./ultima-folha.cjs")(browser,url,base);

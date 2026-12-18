@@ -40,8 +40,30 @@
 .ticket-deadline time { font-size: 16px; font-weight: 650; color: #235662; letter-spacing: 0; }
 .ticket-deadline:has(time) strong { white-space: nowrap; }
 
+/* Use the whole counter for the queue. Keep the same slots even with one order. */
+@media (min-width: 980px) {
+  .fila-compacta main.order-queue,
+  .fila-compacta body:has(main.order-queue) .top-in {
+    max-width: none;
+    padding-inline: clamp(16px, 1.25vw, 32px);
+  }
+  .fila-compacta .order-queue .trash-button { width: 56px; }
+  .fila-compacta .order-queue .ticket-customer { min-height: 56px; }
+}
+@media (min-width: 980px) and (max-width: 1199px) {
+  .fila-compacta .order-queue .lane-body {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* The existing four-column layout covers 1200–1499px. */
+@media (min-width: 1500px) {
+  .fila-compacta .order-queue .lane-body {
+    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+  }
+}
+
 /* Wide counters have room for the station, date, clock and actions on one line. */
-@media (min-width: 1150px) {
+@media (min-width: 980px) {
   .fila-compacta .order-queue:has(.stations) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -77,9 +99,16 @@
     height: 22px;
   }
   .fila-compacta .order-queue:has(.stations) .queuehead {
-    padding-top: 12px;
+    padding-top: 6px;
     border-top: 1px solid var(--line);
   }
+}
+@media (min-width: 980px) and (max-width: 1149px) {
+  .fila-compacta .order-queue:has(.stations) { column-gap: 12px; }
+  .fila-compacta .order-queue .station-copy { padding-inline: 9px; }
+  .fila-compacta .order-queue .station-copy strong { font-size: 17px; }
+  .fila-compacta .order-queue:has(.stations) .station-header,
+  .fila-compacta .order-queue .head-actions { gap: 8px; }
 }
 
 /* Keep the phone's filter buttons and its entire lower navigation within reach. */

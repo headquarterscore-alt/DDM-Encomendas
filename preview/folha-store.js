@@ -5,7 +5,7 @@ import {shiftDay} from "../src/datas.js";
 const query=new URLSearchParams(location.search);
 export const trashDemo=query.get("caixote")==="teste";
 export const offlineTrashDemo=query.get("caixote")==="offline";
-export const orderDemo=["dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
+export const orderDemo=["ecra","dias","folha","top","repetir","preparacao"].find(scenario=>query.get(scenario)==="teste")||"";
 // Start the date comparison with both days visible, respecting subsequent filter choices.
 if(orderDemo==="dias"&&query.get("fila")==="todos"&&localStorage.getItem("ddm-fila-todos-os-dias")===null){
  localStorage.setItem("ddm-fila-todos-os-dias","true");
@@ -54,6 +54,23 @@ export function acceptSample(id,day,sample){
   notes:sample.lines.length===1?sample.text:"",shellfish_preferred:sample.preferred||[],shellfish_avoid:sample.avoid||[],...parts});
  localStorage.setItem(storageKey,JSON.stringify(rows));
  return parts.station_tasks.map(task=>task.station);
+}
+export function openScreenDemo(day){
+ const names=["Casa da Ria","Mar Azul","Joana Costa","Rui Lopes","Pátio do Mar","Ana Silva","Casa da Praia","Pedro Reis","Maré Alta","Inês Ramos"];
+ const products=[
+  {product:"Gamba da costa",category:"marisco_fresco",quantity:2,unit:"kg"},
+  {...fish.item,notes:""},
+  {product:"Dourada",category:"peixe_fresco",quantity:3,unit:"kg",cut:"amanhado"},
+  {product:"Amêijoa",category:"marisco_fresco",quantity:1.5,unit:"kg"},
+  {product:"Linguado",category:"peixe_fresco",quantity:2,unit:"kg"}
+ ];
+ names.forEach((name,index)=>{
+  const id=day.replaceAll("-","")+"-0000-4000-8000-"+String(index+1).padStart(12,"0");
+  const [size,label,people]=[["pequena","pequena",3],["media","média",6],["grande","grande",11]][index%3];
+  const lines=[{item:products[index%products.length]},{item:{...boat.item,product:"Barca "+label,barca_size:size,people,budget:people*20}}];
+  const kind=[0,1,4,6,8].includes(index)?"restaurante":"particular";
+  acceptSample(id,day,{name,kind,source:"equipa",time:(14+Math.floor(index/2))+(index%2?":30":":00"),lines});
+ });
 }
 export function openDaysDemo(today){
  const pairs=[
