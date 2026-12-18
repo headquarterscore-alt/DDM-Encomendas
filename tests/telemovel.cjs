@@ -141,7 +141,19 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   const writtenName = await namePad.evaluate(canvas=>canvas.toDataURL());
   const sheetTime = p.getByLabel('Hora de levantamento');
   await sheetTime.fill('17:45');
-  await p.locator('#counterOrderPad canvas').tap({position:{x:38,y:35}});
+  const orderPad = p.locator('#counterOrderPad canvas');
+  const orderUndo = p.locator('#counterOrderPad .pad-undo');
+  const savedDrawing = () => p.evaluate(() => {
+   const key = Object.keys(localStorage).find(name=>name.endsWith('-Folha'));
+   return JSON.parse(localStorage.getItem(key)).drawing;
+  });
+  await orderPad.tap({position:{x:38,y:35}});
+  const firstStroke = await savedDrawing();
+  const initialHeight = await orderPad.evaluate(c=>c.height);
+  await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await orderPad.tap({position:{x:56,y:Math.floor((await orderPad.boundingBox()).height)-10}});
+  const expandedHeight = await orderPad.evaluate(c=>c.height);
+  assert.ok(expandedHeight>initialHeight,'A folha cresce ao escrever perto do limite');
   const backToDrawing = button('Voltar aos Post its');
   const catalog = button('Usar catálogo');
   const actionStyle = action => action.evaluate(el=>{
@@ -200,6 +212,27 @@ module.exports = async function testPhone(browser, url, base, fixture) {
   await checkLayout(p,'Catálogo');
   await switchBackAndResume();
   assert.equal(await namePreview.getAttribute('src'),writtenName);
+  assert.equal(await dialog.locator('.quick-summary-lines li').count(),1);
+
+  // Corrigir o nome carregado como imagem sem perder os traços do pedido.
+  await button('Alterar nome').tap();
+  const newNamePad = dialog.locator('#catalogNamePad canvas');
+  await button('Limpar nome').tap();
+  assert.equal(await newNamePad.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(Boolean)),false);
+  await newNamePad.tap({position:{x:72,y:25}});
+  const corrected = await newNamePad.evaluate(c=>c.toDataURL());
+  assert.notEqual(corrected,writtenName);
+  await button('Continuar').tap();
+  assert.equal(await namePreview.getAttribute('src'),corrected);
+  await backToDrawing.tap();
+  assert.ok(await orderPad.evaluate(c=>c.height)>=expandedHeight);
+  await orderUndo.tap();
+  assert.equal(await savedDrawing(),firstStroke,'Desfazer só retira o segundo traço');
+  await orderUndo.tap();
+  assert.equal(await savedDrawing(),'');
+  assert.ok(await orderUndo.isDisabled());
+  await catalog.tap();
+  assert.equal(await namePreview.getAttribute('src'),corrected);
   assert.equal(await dialog.locator('.quick-summary-lines li').count(),1);
   await close();
 

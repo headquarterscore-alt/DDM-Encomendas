@@ -3,9 +3,16 @@ import {shiftDay} from './datas.js';
 
 export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displayName,trashButton,rest,today,lastDay,keyFor,mkKey,onSaved,onCatalog,submit}) {
  let sheet, contacts=[], revision=0, saving=false, untouched=false;
+ const drawings=new WeakMap();
  const historyOrders=new Map();
  const key=()=>keyFor("Folha");
  const persist=()=>{untouched=false;try{localStorage.setItem(key(),JSON.stringify(sheet));}catch{}};
+ // Only explicit edits on the sheet supersede a correction made in the catalogue.
+ function persistName(){
+  sheet.nameEdit=(sheet.nameEdit||0)+1;
+  if(!sheet.name.trim())sheet.contact=mkKey();
+  persist();
+ }
  const freshIdentity=()=>({contact:mkKey(),name:"",typed:false});
  const message=text=>{const el=panel.querySelector('[data-sheet-message]');if(el)el.textContent=text;};
  const choice=(value,label,active)=>`<button type="button" class="btn" data-choice="${value}" aria-pressed="${active}">${label}</button>`;
@@ -98,7 +105,10 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
      </details></div>
     ${!client||typed?`<label class="field">Nome ${client?"do cliente":"do restaurante"}<input id="${prefix}Name" maxlength="100" value="${esc(name)}" required></label>
     ${client?'<button type="button" class="text-action" data-draw-name>Desenhar nome</button>':""}`:
-    `<div class="counter-label">Nome do cliente <button type="button" class="text-action" data-type-name>Usar teclado</button></div>${pad(prefix+"NamePad","Desenhar nome do cliente",700,95)}`}`;
+    `<div class="counter-label"><span>Nome<span class="name-suffix"> do cliente</span></span>
+     <button type="button" class="text-action" data-clear-name disabled>Limpar nome</button>
+     <button type="button" class="text-action" data-type-name>Usar teclado</button></div>
+     ${pad(prefix+"NamePad","Desenhar nome do cliente",700,95)}`}`;
  }
  function draw(){
   const named=sheet.selected;
@@ -113,11 +123,14 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    <div class="counter-bottom"><button type="button" class="text-action" data-catalog>Usar catálogo</button><button class="btn primary" type="submit">Guardar</button></div></div></form>`;
   updateRecents();
   const namePad=panel.querySelector('#counterNamePad');
-  if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persist();},{undo:true,minDisplayHeight:78});
+  if(namePad)openPad(namePad,decodeNameDrawing(sheet.name),png=>{sheet.name=png?encodeNameDrawing(png):"";persistName();},
+   {undo:true,minDisplayHeight:78,clearName:panel.querySelector("#counterForm [data-clear-name]")});
   const paper=panel.querySelector('#counterOrderPad');
   const form=panel.querySelector('#counterForm');
   const reuse=form.querySelector("[data-use-last]"),remove=form.querySelector("[data-remove-copy]");
-  const copiedBase=sheet.copied?sheet.drawing:"";
+  // Keep strokes only while editing this sheet. Stored drafts still contain just the image.
+  if(!drawings.has(sheet))drawings.set(sheet,{copiedBase:sheet.copied?sheet.drawing:""});
+  const history=drawings.get(sheet);
   let readVersion=0;
   function updateCopyActions(){
    if(reuse){reuse.hidden=!!sheet.drawing;reuse.disabled=false;reuse.textContent="Usar última folha";}
@@ -133,13 +146,13 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
     const png=await previousDrawing(sheet.contact);
     if(!current())return;
     if(!png){message("Ainda não há uma folha anterior para este contacto.");return;}
-    sheet.drawing=png;sheet.copied=true;persist();draw();
+    history.copiedBase=png;sheet.drawing=png;sheet.copied=true;persist();draw();
    }catch{if(current())message("Não foi possível carregar a última folha. Tenta novamente ou escreve o pedido.");}
    finally{if(current())updateCopyActions();}
   };
   remove.onclick=()=>{
    if(!sheet.copied||saving)return;
-   sheet.drawing="";sheet.copied=false;persist();draw();
+   history.copiedBase="";sheet.drawing="";sheet.copied=false;persist();draw();
   };
   const saveButton=form.querySelector('button[type="submit"]');
   let writingPointer=null;
@@ -165,12 +178,12 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    minDisplayHeight=Math.max(205,Math.floor(visibleHeight-safeInsets-controlsHeight-12));
   }
   openPad(paper,sheet.drawing,png=>{
-   sheet.drawing=png;sheet.copied=!!copiedBase&&png===copiedBase;
+   sheet.drawing=png;sheet.copied=!!history.copiedBase&&png===history.copiedBase;
    updateCopyActions();persist();
-  },{undo:true,extend:true,minDisplayHeight,onLimit:message});
+  },{undo:true,extend:true,minDisplayHeight,onLimit:message,history});
   form.oninput=e=>{
    if(e.target.type==="search")return;
-   if(e.target.id==="counterName")sheet.name=e.target.value;
+   if(e.target.id==="counterName"){sheet.name=e.target.value;persistName();return;}
    if(e.target.id==="sheetDay"){sheet.day=e.target.value;form.querySelector("#sheetDayLabel").textContent=dayLabel();}
    if(e.target.id==="sheetTime"){sheet.time=e.target.value;form.querySelector("#sheetTimeLabel").textContent=sheet.time||"+ Hora";}
    persist();
@@ -188,7 +201,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    else if(b.hasAttribute('data-other'))Object.assign(sheet,freshIdentity(),{selected:false});
    else if(b.hasAttribute('data-type-name')||b.hasAttribute('data-draw-name'))Object.assign(sheet,{typed:b.hasAttribute('data-type-name'),name:""});
    else return;
-   persist();draw();
+   persistName();draw();
   };
   form.onsubmit=async e=>{
    e.preventDefault();if(saving||saveButton.disabled)return;
@@ -235,10 +248,28 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
    };
   }catch{box.textContent="Não foi possível carregar os contactos.";}
  }
+ function keepCatalogLink(order){
+  // The catalogue can be the first place the user writes a name. Keep the
+  // original sheet key when they close the dialog and come back to edit it.
+  if(untouched&&sheet&&sheet.requestKey===order.sheetKey)persist();
+ }
+ function updateSchedule(order,field){
+  if(!sheet||sheet.requestKey!==order.sheetKey)return;
+  sheet[field]=order[field];
+  if(order.sheetInputs)order.sheetInputs[field]=sheet[field];
+  const input=panel.querySelector(field==="day"?"#sheetDay":"#sheetTime");
+  if(input){
+   input.value=sheet[field];
+   panel.querySelector("#"+input.id+"Label").textContent=field==="day"?dayLabel():sheet.time||"+ Hora";
+  }
+  persist();
+ }
  function useCatalogName(order){
-  if(!order.name.trim()||sheet.requestKey!==order.sheetKey||
-     (sheet.name===order.name&&sheet.kind===order.type&&(!order.contact||order.contact===sheet.contact)))return;
-  Object.assign(sheet,{kind:order.type,name:order.name,typed:!decodeNameDrawing(order.name),
+  const typed=order.name?!decodeNameDrawing(order.name):!!order.typed;
+  if(sheet.requestKey!==order.sheetKey||
+     (sheet.name===order.name&&sheet.kind===order.type&&(sheet.selected?sheet.contact:null)===(order.contact||null)
+      &&(order.name||sheet.typed===typed)))return;
+  Object.assign(sheet,{kind:order.type,name:order.name,typed,
    selected:!!order.contact,contact:order.contact||mkKey()});
   persist();draw();
  }
@@ -249,7 +280,7 @@ export function counterSheets({panel,dialog,openDialog,modalHead,esc,icon,displa
   sheet=null;
  }
  return {open,directory,nameFields,updateRecents,refreshContacts,contact:id=>contacts.find(c=>c.contact_id===id),
-  current:()=>sheet,useCatalogName,finishCatalog,
+  current:()=>sheet,keepCatalogLink,updateSchedule,useCatalogName,finishCatalog,
   historyOrder:id=>historyOrders.get(id),isSaving:()=>saving,reset(){revision++;contacts=[];sheet=null;untouched=false;historyOrders.clear();}};
 }
 

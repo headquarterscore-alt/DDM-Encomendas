@@ -11,13 +11,18 @@ export function encodeNameDrawing(png) {
  return namePrefix + png.slice(pngPrefix.length);
 }
 
-export function openPad(host, drawing, onChange, {undo=false,extend=false,minDisplayHeight=0,onLimit=()=>{}}={}) {
+export function openPad(host, drawing, onChange, {undo=false,extend=false,minDisplayHeight=0,onLimit=()=>{},history={},clearName}={}) {
  const canvas = host.querySelector("canvas");
  const clear = host.querySelector("button");
  const context = canvas.getContext("2d");
  const brushRadius = 2.5;
  let activePointer = null;
- const strokes=[];
+ // A sheet may be redrawn after changing the customer. Keep its original image
+ // separate from the strokes that are still undoable in this session.
+ if(!history.strokes||history.png!==drawing){
+  Object.assign(history,{drawingBase:drawing,png:drawing,strokes:[],height:0});
+ }
+ const strokes=history.strokes;
  const maxHeight=3840;
  // Set the bitmap height as well as its displayed height, so names keep their proportions.
  const displayedWidth=canvas.getBoundingClientRect().width;
@@ -25,12 +30,20 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   const requiredHeight=Math.ceil(minDisplayHeight*canvas.width/displayedWidth);
   canvas.height=Math.min(maxHeight,Math.max(canvas.height,requiredHeight));
  }
+ if(extend&&history.height>canvas.height)canvas.height=history.height;
  const initialHeight=canvas.height;
  let background=null, backgroundHeight=0, inkBottom=0;
  let activeStroke=null;
  let previous;
- let loading = Boolean(drawing);
+ let loading = Boolean(history.drawingBase);
  clear.disabled = true;
+ if(clearName)clearName.disabled=true;
+ function save(png){
+  history.png=png;
+  history.height=canvas.height;
+  if(clearName)clearName.disabled=!png;
+  onChange(png);
+ }
  function brush(){
   context.fillStyle=context.strokeStyle="#102d3d";
   context.lineWidth=brushRadius*2;
@@ -53,7 +66,7 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   }
  }
  function picture(){
-  if(!strokes.length)return background?drawing:"";
+  if(!strokes.length)return background?history.drawingBase:"";
   if(!extend)return canvas.toDataURL("image/png");
   // Keep empty writing space in the editor, and only the written lines on tickets.
   const paper=document.createElement("canvas");
@@ -64,12 +77,18 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
  function makeRoom(){
   if(!extend||inkBottom<canvas.height-64||canvas.height>=maxHeight)return false;
   canvas.height=Math.min(maxHeight,Math.ceil(inkBottom)+230);
+  history.height=canvas.height;
   brush();replay();
   return true;
  }
  brush();
 
- if(drawing) {
+ function finishLoading(){
+  loading=false;
+  clear.disabled=undo&&!strokes.length;
+  if(clearName)clearName.disabled=!history.png;
+ }
+ if(history.drawingBase) {
   const saved = new Image();
   saved.onload = () => {
    if(!host.isConnected)return;
@@ -77,22 +96,30 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
    backgroundHeight=Math.min(maxHeight,Math.round(saved.naturalHeight*canvas.width/saved.naturalWidth));
    canvas.height=Math.min(maxHeight,Math.max(initialHeight,backgroundHeight+(extend?80:0)));
    brush();replay();
-   loading = false;
-   clear.disabled = undo;
+   finishLoading();
   };
-  saved.onerror = () => { loading = false; clear.disabled = undo; };
-  saved.src = drawing;
+  saved.onerror = finishLoading;
+  saved.src = history.drawingBase;
+ }else if(strokes.length){
+  replay();finishLoading();
  }
+ function erase(){
+  strokes.length=0;
+  history.drawingBase="";
+  background=null; backgroundHeight=0;
+  replay();
+  clear.disabled=true;
+  save("");
+ }
+ if(clearName)clearName.onclick=erase;
  clear.onclick = () => {
   if(undo){
    if(!strokes.pop())return;
    replay();clear.disabled=!strokes.length;
-   onChange(picture());
+   save(picture());
    return;
   }
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  clear.disabled = true;
-  onChange("");
+  erase();
  };
  function point(event) {
   const box = canvas.getBoundingClientRect();
@@ -106,10 +133,11 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
   activePointer = event.pointerId;
   canvas.setPointerCapture(activePointer);
   previous = point(event);
-  if(undo){activeStroke=[previous];strokes.push(activeStroke);}
+  if(undo)activeStroke=[previous];
   inkBottom=Math.max(inkBottom,previous[1]+brushRadius);
   dot(previous);
   clear.disabled = true;
+  if(clearName)clearName.disabled=true;
  };
  canvas.onpointermove = event => {
   if(event.pointerId !== activePointer) return;
@@ -122,8 +150,9 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
  function finish(event) {
   if(event.pointerId !== activePointer) return;
   activePointer = null;
-  activeStroke=null;
   if(!host.isConnected)return;
+  if(activeStroke)strokes.push(activeStroke);
+  activeStroke=null;
   clear.disabled=false;
   const png=undo?picture():canvas.toDataURL("image/png");
   if(extend&&png.length>450000){
@@ -131,7 +160,7 @@ export function openPad(host, drawing, onChange, {undo=false,extend=false,minDis
    onLimit("A folha atingiu o limite. O último traço foi desfeito. Pode guardar o pedido.");
    return;
   }
-  onChange(png);
+  save(png);
   if(makeRoom()){
    const bounds=canvas.getBoundingClientRect();
    const y=bounds.top+previous[1]*bounds.width/canvas.width;
